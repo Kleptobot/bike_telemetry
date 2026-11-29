@@ -166,7 +166,20 @@ void App::update() {
     // Any periodic application-level behavior here
     const DataBus& bus = model.bus();
 
-    model.SD().update ({HAL::inst().SDMounted(),!HAL::inst().inputs().SD_Det.state});
+    const bool sdMounted = HAL::inst().SDMounted();
+    model.SD().update({sdMounted, !HAL::inst().inputs().SD_Det.state});
+    if (sdMounted && !_sdWasMounted && state != AppState::BOOT) {
+        _sdSettingsReloadPending = true;
+    }
+    if (!sdMounted) {
+        _sdSettingsReloadPending = false;
+    }
+    if (_sdSettingsReloadPending && state == AppState::IDLE) {
+        Serial.println("[App] SD card mounted; reloading settings.");
+        _sdSettingsReloadPending = false;
+        state = AppState::BOOT;
+    }
+    _sdWasMounted = sdMounted;
 
     if (!appEvents.empty()) {
         handleAppEvent(appEvents.front());
@@ -251,7 +264,7 @@ void App::update() {
 
         case AppState::LOGGING:
             HAL::inst().bluetooth().setMode(E_Type_BT_Mode::idle);
-            _ride.update(rideState, state_prev);
+            if (!_ride.update(rideState, state_prev)) state = AppState::IDLE;
             break;
         
         case AppState::PAUSED:
@@ -344,7 +357,7 @@ void App::handleAppEvent(const AppEvent& e) {
             break;
 
         case AppEventType::NewLap:
-            _ride.newLap(state);
+            if (!_ride.newLap(state)) state = AppState::IDLE;
             break;
 
         case AppEventType::ConnectBluetooth:
