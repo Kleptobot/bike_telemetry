@@ -2,6 +2,10 @@
 #include <cmath>
 
 namespace {
+    // DPS3xx specified operating range: 300 to 1200 hPa.
+    static constexpr float DPS_MIN_PRESSURE_PA = 30000.0f;
+    static constexpr float DPS_MAX_PRESSURE_PA = 120000.0f;
+
     // Observed interval between consecutive accepted samples, clamped into
     // uint16 milliseconds. A 0 result means "not yet known" (first sample,
     // or a clock that has not advanced since the previous one).
@@ -94,15 +98,22 @@ bool SensorSystem::update(bool i2cBusy) {
             }
 
             float pressureSum = 0.0f;
+            bool pressureValuesValid = true;
             for (uint8_t i = 0; i < pressureCount; ++i) {
-                pressureSum += pressure[i];
+                const float sample = pressure[i];
+                if (!std::isfinite(sample) || sample < DPS_MIN_PRESSURE_PA ||
+                    sample > DPS_MAX_PRESSURE_PA) {
+                    pressureValuesValid = false;
+                    break;
+                }
+                pressureSum += sample;
             }
 
             const float averageTemperature =
                 temperatureSum / static_cast<float>(temperatureCount);
             const float averagePressure =
                 pressureSum / static_cast<float>(pressureCount);
-            if (!std::isfinite(averageTemperature) ||
+            if (!pressureValuesValid || !std::isfinite(averageTemperature) ||
                 !std::isfinite(averagePressure)) {
                 _dpsValid = false;
             } else {

@@ -56,6 +56,10 @@ int main() {
     rejectNextResult(1, 0, 0, 101325.0f);
     rejectNextResult(1, 1, -1, 101325.0f);
     rejectNextResult(1, 1, 0, std::numeric_limits<float>::quiet_NaN());
+    rejectNextResult(1, 1, 0, -1.0f);
+    rejectNextResult(1, 1, 0, 0.0f);
+    rejectNextResult(1, 1, 0, 29999.0f);
+    rejectNextResult(1, 1, 0, 120001.0f);
 
     simAdvanceMillis(1001);
     simSetPressurePa(100000.0f);

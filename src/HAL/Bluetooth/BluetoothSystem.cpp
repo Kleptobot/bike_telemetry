@@ -1,5 +1,38 @@
 #include "BluetoothSystem.hpp"
 
+namespace {
+constexpr const char* DEVICES_PATH = "/devices.txt";
+constexpr const char* DEVICES_TEMP_PATH = "/devices.txt.tmp";
+constexpr const char* DEVICES_BACKUP_PATH = "/devices.txt.bak";
+
+bool recoverDevicesFile(IStorage& storage, bool preparingForWrite) {
+    if (!storage.exists(DEVICES_PATH) && storage.exists(DEVICES_BACKUP_PATH) &&
+        !storage.rename(DEVICES_BACKUP_PATH, DEVICES_PATH)) {
+        Serial.println("[BluetoothSystem] failed to restore devices backup");
+        return false;
+    }
+
+    if (storage.exists(DEVICES_PATH) && storage.exists(DEVICES_BACKUP_PATH) &&
+        !storage.remove(DEVICES_BACKUP_PATH)) {
+        Serial.println("[BluetoothSystem] failed to remove stale devices backup");
+        if (preparingForWrite) return false;
+    }
+
+    if (preparingForWrite && storage.exists(DEVICES_TEMP_PATH) &&
+        !storage.remove(DEVICES_TEMP_PATH)) {
+        Serial.println("[BluetoothSystem] failed to remove incomplete devices file");
+        return false;
+    }
+    return true;
+}
+
+void removeDevicesTemp(IStorage& storage) {
+    if (storage.exists(DEVICES_TEMP_PATH) && !storage.remove(DEVICES_TEMP_PATH)) {
+        Serial.println("[BluetoothSystem] failed to remove temporary devices file");
+    }
+}
+}
+
 MacAddress BluetoothSystem::toConnectMAC;
 std::vector<BluetoothDevice> BluetoothSystem::deviceList;
 BluetoothSystem::DeviceListCallback BluetoothSystem::deviceListCallback;
@@ -299,11 +332,21 @@ void BluetoothSystem::onDeviceUnexpectedDisconnect(MacAddress MAC) {
 }
 
 void BluetoothSystem::loadDevices() {
-    if (_storage->exists("devices.txt")) {
+    if (!_storage) {
+        Serial.println("[BluetoothSystem] cannot load devices without storage");
+        return;
+    }
+    if (!recoverDevicesFile(*_storage, false)) return;
+
+    if (_storage->exists(DEVICES_PATH)) {
         Serial.println("Found devices.txt");
 
         // Open file for reading
-        File32 dataFile = _storage->openFile("/devices.txt", FILE_READ);
+        File32 dataFile = _storage->openFile(DEVICES_PATH, FILE_READ);
+        if (!dataFile) {
+            Serial.println("[BluetoothSystem] failed to open devices file for reading");
+            return;
+        }
         // Allocate the memory pool on the stack.
         JsonDocument jsonBuffer;
         // Parse the root object
@@ -311,7 +354,9 @@ void BluetoothSystem::loadDevices() {
         DeserializationError error = deserializeJson(jsonBuffer, dataFile);
 
         if (error) {
-            Serial.print("deserializeJson() failed: ");
+            Serial.print("[BluetoothSystem] failed to parse devices file: ");
+            Serial.println(error.c_str());
+            dataFile.close();
             return;
         }
 
@@ -365,6 +410,12 @@ void BluetoothSystem::loadDevices() {
 }
 
 void BluetoothSystem::saveDevices() {
+    if (!_storage) {
+        Serial.println("[BluetoothSystem] cannot save devices without storage");
+        return;
+    }
+    if (!recoverDevicesFile(*_storage, true)) return;
+
     JsonDocument doc;
     JsonArray devices = doc["devices"].to<JsonArray>();
     uint16_t j = 0;
@@ -385,11 +436,47 @@ void BluetoothSystem::saveDevices() {
         }
     }
 
-    if (_storage->exists("/devices.txt"))
-        _storage->remove("/devices.txt");
+    if (doc.overflowed()) {
+        Serial.println("[BluetoothSystem] not enough memory to serialize devices");
+        return;
+    }
 
-    File32 dataFile = _storage->openFile("/devices.txt", FILE_WRITE);
+    File32 dataFile = _storage->openFile(DEVICES_TEMP_PATH, FILE_WRITE);
+    if (!dataFile) {
+        Serial.println("[BluetoothSystem] failed to open temporary devices file");
+        removeDevicesTemp(*_storage);
+        return;
+    }
 
-    serializeJson(doc, dataFile);
-    dataFile.close();
+    const size_t expected = measureJson(doc);
+    const size_t written = serializeJson(doc, dataFile);
+    const bool synced = dataFile.sync();
+    const bool writeError = dataFile.getWriteError();
+    const bool closed = dataFile.close();
+    if (written != expected || !synced || writeError || !closed) {
+        Serial.println("[BluetoothSystem] failed to write complete devices file");
+        removeDevicesTemp(*_storage);
+        return;
+    }
+
+    const bool hadOriginal = _storage->exists(DEVICES_PATH);
+    if (hadOriginal && !_storage->rename(DEVICES_PATH, DEVICES_BACKUP_PATH)) {
+        Serial.println("[BluetoothSystem] failed to preserve existing devices file");
+        removeDevicesTemp(*_storage);
+        return;
+    }
+
+    if (!_storage->rename(DEVICES_TEMP_PATH, DEVICES_PATH)) {
+        Serial.println("[BluetoothSystem] failed to install new devices file");
+        if (hadOriginal && !_storage->rename(DEVICES_BACKUP_PATH, DEVICES_PATH)) {
+            Serial.println("[BluetoothSystem] failed to restore existing devices file");
+        }
+        removeDevicesTemp(*_storage);
+        return;
+    }
+
+    if (hadOriginal && _storage->exists(DEVICES_BACKUP_PATH) &&
+        !_storage->remove(DEVICES_BACKUP_PATH)) {
+        Serial.println("[BluetoothSystem] saved devices but could not remove backup");
+    }
 }
