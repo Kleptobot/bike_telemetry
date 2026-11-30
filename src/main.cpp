@@ -8,6 +8,7 @@
 #include "DebugConfig.hpp"
 #include "HAL/HAL.hpp"
 #include "App.hpp"
+#include "Diagnostics/ResetDiagnostics.hpp"
 
 #if defined(NRF52_SERIES) || defined(NRF52)
 #include <nrf.h>
@@ -51,9 +52,11 @@ const bool ENABLE_I2C_DEBUG = DEBUG_I2C;
 bool started = false;
 
 void setup() {
+    ResetDiagnostics::begin();
 #if defined(NRF52_SERIES) || defined(NRF52)
     startMainLoopWatchdog();
 #endif
+    ResetDiagnostics::setStage(ResetDiagnostics::Stage::InitLow, 0);
     //run the bare minimum init, GPIO and RTC
     HAL::inst().init_low();
 #if defined(NRF52_SERIES) || defined(NRF52)
@@ -67,15 +70,27 @@ void loop() {
     if (!started) {
         Serial.begin(115200);
         delay(500);
-        
+
+        ResetDiagnostics::setStage(
+            ResetDiagnostics::Stage::HalInit,
+            static_cast<uint32_t>(App::instance().getState()));
         HAL::inst().init(&App::instance().getModel().time().get());
 #if defined(NRF52_SERIES) || defined(NRF52)
         feedMainLoopWatchdog();
 #endif
+        ResetDiagnostics::setStage(
+            ResetDiagnostics::Stage::ResetLogWrite,
+            static_cast<uint32_t>(App::instance().getState()));
+        ResetDiagnostics::flushPending(HAL::inst().SD(), HAL::inst().SDMounted());
+
+        ResetDiagnostics::setStage(ResetDiagnostics::Stage::AppBegin, 0);
         App::instance().begin(HAL::inst().SD());
 #if defined(NRF52_SERIES) || defined(NRF52)
         feedMainLoopWatchdog();
 #endif
+        ResetDiagnostics::setStage(
+            ResetDiagnostics::Stage::AppBegin,
+            static_cast<uint32_t>(App::instance().getState()));
         started = true;
         Serial.println("App started");
         Serial.printf("Free heap: %d bytes\n", dbgHeapTotal() - dbgHeapUsed());
@@ -84,8 +99,26 @@ void loop() {
     }
 
     //update the HAL and App
+    ResetDiagnostics::setStage(
+        ResetDiagnostics::Stage::HalUpdate,
+        static_cast<uint32_t>(App::instance().getState()));
     HAL::inst().update();
+
+#if defined(NRF52_SERIES) || defined(NRF52)
+    feedMainLoopWatchdog();
+#endif
+    ResetDiagnostics::setStage(
+        ResetDiagnostics::Stage::ResetLogWrite,
+        static_cast<uint32_t>(App::instance().getState()));
+    ResetDiagnostics::flushPending(HAL::inst().SD(), HAL::inst().SDMounted());
+
+    ResetDiagnostics::setStage(
+        ResetDiagnostics::Stage::AppUpdate,
+        static_cast<uint32_t>(App::instance().getState()));
     App::instance().update();
+    ResetDiagnostics::setStage(
+        ResetDiagnostics::Stage::LoopComplete,
+        static_cast<uint32_t>(App::instance().getState()));
 
     // read the state of the gps enable pin, if its low then sleep
     if ( !App::instance().getGpsEnableState() ) {

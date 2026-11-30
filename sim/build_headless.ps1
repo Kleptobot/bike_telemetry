@@ -35,6 +35,7 @@ $fw = @(
     "$root\src\App\InputCallbacks.cpp",
     "$root\src\App\TelemetryPublisher.cpp",
     "$root\src\App\RideController.cpp",
+    "$root\src\Diagnostics\ResetDiagnostics.cpp",
     "$root\src\main.cpp",
     "$root\src\display\Display.cpp",
     "$root\src\Fusion\AltitudeFusion.cpp",

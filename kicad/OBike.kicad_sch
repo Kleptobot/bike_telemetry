@@ -17204,7 +17204,7 @@
 		(exclude_from_sim no)
 		(in_bom no)
 		(on_board yes)
-		(dnp no)
+		(dnp yes)
 		(fields_autoplaced yes)
 		(uuid "53d32cbd-2050-4cde-bcf4-11a7df4c8c16")
 		(property "Reference" "J8"

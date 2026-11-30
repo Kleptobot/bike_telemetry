@@ -77,6 +77,7 @@ FW_SRCS := \
   $(ROOT)/src/App/InputCallbacks.cpp \
   $(ROOT)/src/App/TelemetryPublisher.cpp \
   $(ROOT)/src/App/RideController.cpp \
+  $(ROOT)/src/Diagnostics/ResetDiagnostics.cpp \
   $(ROOT)/src/main.cpp \
   $(ROOT)/src/display/Display.cpp \
   $(ROOT)/src/Fusion/AltitudeFusion.cpp \

@@ -380,8 +380,8 @@ void HAL::disableAuxRail() {
   pinMode(D0,   INPUT); // TFT_CS
   pinMode(D1,   INPUT); // SD_CS
   pinMode(D2,   INPUT); // TFT_DC
-  pinMode(D4,   INPUT); // 
-  pinMode(D5,   INPUT); // 
+  pinMode(D4,   INPUT); // SDA
+  pinMode(D5,   INPUT); // SCL
   pinMode(D7,   INPUT); // FLASH_CS
   pinMode(D9,   INPUT); // MISO
   pinMode(D10,  INPUT); // MOSI
