@@ -12,15 +12,6 @@ void AltitudeFusion::altitudeDPSUpdate(float dpsAlt, float dtSeconds) {
         est_alt += error * k_baro;
     }
 
-    if (!imuAltitudeValid) {
-        imuPredictedAltM = est_alt;
-        imuAltitudeValid = true;
-    } else {
-        // Barometric updates anchor the short IMU prediction. This is a slow
-        // correction rather than a hard reset, avoiding a 1 Hz altitude step.
-        imuPredictedAltM += (est_alt - imuPredictedAltM) * k_baro;
-    }
-
     // Keep pressure as the absolute/slow vertical-rate reference. The IMU
     // state is updated independently between these barometer samples.
     if (hasLastBaroAltitude && dtSeconds > 0.0f && dtSeconds <= 5.0f) {
@@ -56,8 +47,6 @@ void AltitudeFusion::altitudeIMUUpdate(float accelXG, float accelYG,
         imuGravityValid = true;
         imuVerticalAccelMs2 = 0.0f;
         imuVerticalVelMs = 0.0f;
-        imuPredictedAltM = altitudeValidLast ? est_alt : 0.0f;
-        imuAltitudeValid = altitudeValidLast;
         return;
     }
 
@@ -108,16 +97,6 @@ void AltitudeFusion::altitudeIMUUpdate(float accelXG, float accelYG,
     imuVerticalVelMs = constrain(imuVerticalVelMs, -8.0f, 8.0f);
     if (fabsf(imuVerticalVelMs) < 0.05f) imuVerticalVelMs = 0.0f;
 
-    if (imuAltitudeValid) {
-        imuPredictedAltM += imuVerticalVelMs * dtSeconds;
-    } else if (altitudeValidLast) {
-        imuPredictedAltM = est_alt;
-        imuAltitudeValid = true;
-    }
-
-    // Keep the displayed vario responsive between one-second barometer updates.
-    est_vel_z = 0.7f * imuVerticalVelMs + 0.3f * est_vel_z;
-    if (fabsf(est_vel_z) < 0.05f) est_vel_z = 0.0f;
 }
 
 void AltitudeFusion::altitudeGPSCorrect(float gpsAlt) {

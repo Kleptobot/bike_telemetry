@@ -44,6 +44,25 @@ int main() {
         AltitudeFusion fusion;
         calibrateAt(fusion, 100.0f, 100000.0f);
         fusion.altitudeDPSUpdate(100.0f, 1.0f);
+
+        for (int i = 0; i < 300; i++) {
+            const float accelZ = (i % 2 == 0) ? -0.8f : -1.2f;
+            fusion.altitudeIMUUpdate(0.0f, 0.0f, accelZ, 0.1f);
+        }
+
+        if (!near(fusion.altitude(), 100.0f, 0.05f) ||
+            fabsf(fusion.rise()) > 0.05f) {
+            std::printf("FAIL: IMU motion displaced barometric altitude/vario: "
+                        "alt=%.3f vario=%.3f\n",
+                        fusion.altitude(), fusion.rise());
+            failures++;
+        }
+    }
+
+    {
+        AltitudeFusion fusion;
+        calibrateAt(fusion, 100.0f, 100000.0f);
+        fusion.altitudeDPSUpdate(100.0f, 1.0f);
         fusion.altitudeIMUUpdate(0.0f, 0.0f, -1.0f, 0.1f);
         fusion.altitudeIMUUpdate(0.0f, 0.0f, -0.9f, 0.1f);
 

@@ -6,6 +6,7 @@
 #include "ui/Widgets/SelectableText.hpp"
 #include "ui/Widgets/InputHints.hpp"
 #include "Loggers/LogParser.hpp"
+#include "Loggers/CsvLogParser.hpp"
 #include "HAL/HAL.hpp"
 
 // Summary of one saved ride, read and parsed from the log the user picked on
@@ -54,6 +55,7 @@ public:
     void update(float dt) override;
     void render() override;
     void handleInput(const physIO input) override;
+    bool preventsIdleSleep() const override { return true; }
 
 private:
     // Declared BEFORE every widget: the constructor's initializer list passes
@@ -83,7 +85,9 @@ private:
     SelectableTextIconWidget backWidget;
     SelectableTextIconWidget deleteWidget;
     InputHintsWidget hints{5, 298, 2};
-    std::unique_ptr<LogParser> _parser;
+    CsvLogParser _csvParser;
+    std::unique_ptr<LogParser> _ownedParser;
+    LogParser* _parser = nullptr;
     bool _parsing = false;
     bool _ok      = false;
     bool _delFailed = false;   // last Del press failed; shown until next action
@@ -91,16 +95,15 @@ private:
     // ---- subtitle / stat-row refresh bookkeeping (see update()) ----
     int      _subtitleCode = -1;  // last state rendered into subtitleWidget
     uint32_t _lastRowsMs = 0;     // last time the stat rows were rebuilt
-    String   _padded[13];         // padded row labels, built once per onEnter
 
-    // Rebuild the parser after open() or a failed delete (allocation-guarded).
+    // Rebuild the parser after open() or a failed delete.
     bool openParser();
     // Del-button action: close-then-remove, verify against a fresh mount.
     void deleteCurrentLog();
     // Push RideStats into the row widgets (throttled by _lastRowsMs).
     void refreshRows();
-    // One-time label padding for the value column (was fmtRow's inner loop).
-    String padLabel(const char* label);
+    // Clear old values before attempting to open a newly selected log.
+    void clearRows();
     String rowText(int row, const String& value);
     static String fmtDuration(uint32_t sec);
     static String fmtDistance(float m);

@@ -1,26 +1,38 @@
 #include "LogSummaryScreen.hpp"
 #include "HAL/HAL.hpp"
-#include "display/Display.hpp"
-#include "Loggers/CsvLogParser.hpp"
 #include "Loggers/FitLogParser.hpp"
 #include "Loggers/TcxLogParser.hpp"
 #include "ui/Screens/LogViewer.hpp"
+#include <array>
 #include <new>
 
 // Defined here (one definition): the log path handed from LogListScreen to
 // LogSummaryScreen. Declared extern in LogViewer.hpp.
 String g_selectedLog;
 
-// Stat-row labels, in refreshRows() order. Labels are padded to a fixed pixel
-// width once per onEnter() (padLabel), so a refresh only ever builds the
-// value column -- not the ~15-space padding loop fmtRow used to run per row
-// per tick.
-const char* const kRowLabels[13] = {
+constexpr int kRowCount = 13;
+// The built-in font advances 6 px per character; 22 cells give a 132 px label.
+constexpr size_t kPaddedLabelChars = 22;
+constexpr const char* kRowLabels[kRowCount] = {
     "Duration", "Distance", "Laps", "Avg Speed", "Max Speed",
     "Avg HR", "Max HR", "Avg Power", "Max Power", "Avg Cadence",
     "Calories", "NP", "TSS",
 };
-constexpr int kRowCount = 13;
+constexpr auto makePaddedRowLabels() {
+    std::array<std::array<char, kPaddedLabelChars + 1>, kRowCount> labels{};
+    for (size_t row = 0; row < kRowCount; ++row) {
+        size_t col = 0;
+        while (col < kPaddedLabelChars && kRowLabels[row][col] != '\0') {
+            labels[row][col] = kRowLabels[row][col];
+            ++col;
+        }
+        while (col < kPaddedLabelChars) labels[row][col++] = ' ';
+        labels[row][kPaddedLabelChars] = '\0';
+    }
+    return labels;
+}
+constexpr auto kPaddedRowLabels = makePaddedRowLabels();
+constexpr uint32_t kParserUpdateBudgetUs = 2000;
 
 // Free heap as reported in the boot banner; used by the breadcrumbs so a
 // crash report says how close to exhaustion the heap was.
@@ -33,6 +45,10 @@ void LogSummaryScreen::onEnter() {
     _subtitleCode = -1;   // force update() to push the initial subtitle
     _lastRowsMs = 0;
 
+    // Allocate the parser before growing display strings, so the largest
+    // contiguous allocation is attempted before per-widget String churn.
+    openParser();
+
     // Title and date depend only on _file: set them here, once. (The title
     // widget copies its String at construction, so before this it showed the
     // file name from REGISTRATION time -- i.e. nothing -- forever.)
@@ -41,10 +57,7 @@ void LogSummaryScreen::onEnter() {
     // "/2026010".
     dateWidget.setText(_file.length() >= 9 ? _file.substring(1, 9) : _file);
 
-    // Padded labels depend only on the font, not on the data.
-    for (int i = 0; i < kRowCount; i++) _padded[i] = padLabel(kRowLabels[i]);
-
-    openParser();
+    clearRows();
 
     backWidget.setVisible(true);
     deleteWidget.setVisible(true);
@@ -66,22 +79,23 @@ bool LogSummaryScreen::openParser() {
              (memcmp(_file.c_str() + _file.length() - 4, ".TCX", 4) == 0 ||
               memcmp(_file.c_str() + _file.length() - 4, ".tcx", 4) == 0);
 
+    if (_parser) _parser->close();
+    _ownedParser.reset();
+    _parser = nullptr;
+
     // nothrow new: with -fno-exceptions a failed allocation inside plain
-    // new/make_unique aborts -- i.e. a factory reset, which is precisely the
-    // "MCU resets when opening a log" failure mode. Report it and show the
-    // Error state instead.
-    LogParser* p = nullptr;
-    if (isFit)      p = new (std::nothrow) FitLogParser();
-    else if (isTcx) p = new (std::nothrow) TcxLogParser();
-    else            p = new (std::nothrow) CsvLogParser();
-    if (!p) {
+    // new/make_unique aborts. Report it and show the Error state instead.
+    if (isFit) _ownedParser.reset(new (std::nothrow) FitLogParser());
+    else if (isTcx) _ownedParser.reset(new (std::nothrow) TcxLogParser());
+    else _parser = &_csvParser;
+    if (_ownedParser) _parser = _ownedParser.get();
+    if (!_parser) {
         Serial.println("[LogSummary] out of memory allocating parser");
-        _parser.reset();
         _parsing = false;
         _ok = false;
         return false;
     }
-    _parser.reset(p);
+
     _parsing = _parser->open(HAL::inst().SD(), _file.c_str());
     if (!_parsing) {
         Serial.printf("[LogSummary] parser open failed for '%s' heap=%u\n",
@@ -99,7 +113,8 @@ void LogSummaryScreen::onExit() {
     // FAT/directory state alive while the host may rewrite the card over USB
     // MSC; close() is the documented, actually-happening close.
     if (_parser) _parser->close();
-    _parser.reset();
+    _ownedParser.reset();
+    _parser = nullptr;
     _parsing = false;
     _ok = false;
 }
@@ -122,7 +137,8 @@ void LogSummaryScreen::deleteCurrentLog() {
     // (open files can't be unlinked). Close first: this is the precondition
     // of the remove() below.
     if (_parser) _parser->close();
-    _parser.reset();
+    _ownedParser.reset();
+    _parser = nullptr;
     _parsing = false;
     _ok = false;
 
@@ -177,8 +193,10 @@ void LogSummaryScreen::update(float dt) {
     }
 
     if (!_parsing || !_parser) return;
+    const uint32_t parseStartedUs = micros();
     for (int i = 0; _parsing && i < 16; i++) {
         _parsing = _parser->step();
+        if (micros() - parseStartedUs >= kParserUpdateBudgetUs) break;
     }
     _ok = !_parsing && _parser->done() && _parser->stats().valid;
 
@@ -214,6 +232,22 @@ void LogSummaryScreen::refreshRows() {
     tssWidget.setText(rowText(12, fmt0(s.tss) + " "));
 }
 
+void LogSummaryScreen::clearRows() {
+    durationWidget.setText(kPaddedRowLabels[0].data());
+    distanceWidget.setText(kPaddedRowLabels[1].data());
+    lapsWidget.setText(kPaddedRowLabels[2].data());
+    avgSpeedWidget.setText(kPaddedRowLabels[3].data());
+    maxSpeedWidget.setText(kPaddedRowLabels[4].data());
+    avgHrWidget.setText(kPaddedRowLabels[5].data());
+    maxHrWidget.setText(kPaddedRowLabels[6].data());
+    avgPwrWidget.setText(kPaddedRowLabels[7].data());
+    maxPwrWidget.setText(kPaddedRowLabels[8].data());
+    avgCadWidget.setText(kPaddedRowLabels[9].data());
+    caloriesWidget.setText(kPaddedRowLabels[10].data());
+    npWidget.setText(kPaddedRowLabels[11].data());
+    tssWidget.setText(kPaddedRowLabels[12].data());
+}
+
 void LogSummaryScreen::handleInput(const physIO input) {
     if (input.Left.press) moveFocusLeft();
     if (input.Right.press) moveFocusRight();
@@ -229,26 +263,8 @@ void LogSummaryScreen::handleInput(const physIO input) {
     }
 }
 
-String LogSummaryScreen::padLabel(const char* label) {
-    // Pad the label with spaces until it measures >= 130 px at text size 1 so
-    // the value column starts at a fixed x. Called once per label per
-    // onEnter() (the old fmtRow rebuilt this padding on every single row
-    // update). The iteration cap makes a broken font metric produce a
-    // truncated label instead of an infinite loop.
-    Disp::setTextSize(1);
-    String padded = label;
-    int16_t x1, y1;
-    uint16_t w, h;
-    Disp::getTextBounds(padded, 0, 0, &x1, &y1, &w, &h);
-    for (int i = 0; w < 130 && i < 64; i++) {
-        padded += ' ';
-        Disp::getTextBounds(padded, 0, 0, &x1, &y1, &w, &h);
-    }
-    return padded;
-}
-
 String LogSummaryScreen::rowText(int row, const String& value) {
-    String r = _padded[row];
+    String r = kPaddedRowLabels[row].data();
     r += value;
     return r;
 }

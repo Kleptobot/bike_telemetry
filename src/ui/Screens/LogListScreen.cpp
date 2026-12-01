@@ -2,6 +2,8 @@
 #include "HAL/HAL.hpp"
 #include "ui/GFX.h"
 #include "ui/Screens/LogViewer.hpp"
+#include <algorithm>
+#include <cstring>
 #include <new>
 
 LogListScreen::LogListScreen(DataModel& model)
@@ -27,14 +29,22 @@ LogListScreen::LogListScreen(DataModel& model)
     });
 }
 
-static bool endsWith(const String& s, const char* suf) {
+static bool endsWith(const char* s, size_t capacity, const char* suf) {
+    if (!s || !suf) return false;
     size_t n = strlen(suf);
-    return s.length() >= n && strncmp(s.c_str() + s.length() - n, suf, n) == 0;
+    size_t len = 0;
+    while (len < capacity && s[len] != '\0') ++len;
+    if (len == capacity) return false;
+    return len >= n && strncmp(s + len - n, suf, n) == 0;
 }
 
-static bool isLogExtension(const String& name) {
-    return endsWith(name, ".csv") || endsWith(name, ".TCX") || endsWith(name, ".tcx")
-        || endsWith(name, ".FIT") || endsWith(name, ".fit");
+static bool isLogExtension(const char* name) {
+    constexpr size_t nameCapacity = sizeof(StorageEntry::name);
+    return endsWith(name, nameCapacity, ".csv") ||
+           endsWith(name, nameCapacity, ".TCX") ||
+           endsWith(name, nameCapacity, ".tcx") ||
+           endsWith(name, nameCapacity, ".FIT") ||
+           endsWith(name, nameCapacity, ".fit");
 }
 
 void LogListScreen::onEnter() {
@@ -60,34 +70,32 @@ void LogListScreen::refreshLogList() {
     // filenames are timestamped "YYYYMMDD_HHMMSS.ext", so a descending string
     // compare is a descending-time sort.
     //
-    // STACK: the loop() task only has a 4 KB stack (nRF52 core
-    // LOOP_STACK_SZ = 256*4 words). A stack-resident StorageEntry[64] (4.3 KB)
-    // plus a String[64] (~2 KB) overflowed it on every call here -- the crash
-    // when navigating around the Logs screens. Both now live on the heap:
-    // entries is static (single-threaded scratch), names is a vector sized to
-    // the actual entry count.
+    // Keep directory scratch storage off the small loop stack and compact
+    // matching entries in place to avoid allocating a temporary String array.
     static StorageEntry entries[64];
     uint8_t n = 0;
-    std::vector<String> names;
-    names.reserve(64);
-    if (HAL::inst().SD() && HAL::inst().SD()->listFiles("/", entries, 64, n)) {
+    uint8_t logCount = 0;
+    const bool listed = HAL::inst().SD() &&
+        HAL::inst().SD()->listFiles("/", entries, 64, n);
+    if (listed) {
         Serial.printf("[LogList] listed %u entries\n", (unsigned)n);
         for (uint8_t i = 0; i < n; i++) {
-            Serial.printf("[LogList] entry[%u]: name='%s' isDir=%d isLog=%d\n", i, entries[i].name, (int)entries[i].isDir, isLogExtension(String(entries[i].name)));
-            if (isLogExtension(String(entries[i].name)))
-                names.push_back(String(entries[i].name));
+            const bool isLog = isLogExtension(entries[i].name);
+            Serial.printf("[LogList] entry[%u]: name='%s' isDir=%d isLog=%d\n",
+                          i, entries[i].name, (int)entries[i].isDir, (int)isLog);
+            if (isLog) {
+                if (logCount != i) entries[logCount] = entries[i];
+                ++logCount;
+            }
         }
     } else {
         Serial.println("[LogList] listFiles failed (unmounted or no card)");
     }
 
-    // Insertion sort descending.
-    for (size_t i = 1; i < names.size(); i++) {
-        String key = names[i];
-        int j = i - 1;
-        while (j >= 0 && names[j] < key) { names[j + 1] = names[j]; j--; }
-        names[j + 1] = key;
-    }
+    std::sort(entries, entries + logCount,
+              [](const StorageEntry& a, const StorageEntry& b) {
+                  return strcmp(a.name, b.name) > 0;
+              });
 
     // nothrow new + null checks: with -fno-exceptions a failed allocation
     // inside make_unique aborts -- i.e. "the MCU resets when navigating the
@@ -101,16 +109,22 @@ void LogListScreen::refreshLogList() {
         return true;
     };
 
-    for (size_t i = 0; i < names.size(); i++) {
-        if (!addItem(names[i], epd_bitmap_save)) {
+    for (uint8_t i = 0; i < logCount; i++) {
+        String name(entries[i].name);
+        if (!addItem(name, epd_bitmap_save)) {
             Serial.println("[LogList] out of memory; list truncated");
             break;
         }
-        _paths.push_back("/" + names[i]);
+        char path[sizeof(entries[i].name) + 1];
+        const size_t nameLength = strlen(entries[i].name);
+        path[0] = '/';
+        memcpy(path + 1, entries[i].name, nameLength);
+        path[nameLength + 1] = '\0';
+        _paths.push_back(path);
     }
 
     // Empty state still lets the user back out.
-    if (names.empty()) addItem("No logs", epd_bitmap_save);
+    if (logCount == 0) addItem("No logs", epd_bitmap_save);
     // Selection is bounds-checked against _paths.size(), so if even the Back
     // row's widget cannot be allocated the screen degrades (no exit) instead
     // of resetting the device.

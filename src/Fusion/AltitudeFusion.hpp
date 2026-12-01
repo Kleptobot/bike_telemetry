@@ -20,17 +20,14 @@ class AltitudeFusion {
     float lastBaroAltitudeM = 0.0f;
     bool hasLastBaroAltitude = false;
 
-    // Complementary vertical-motion state. Accelerometer values are specific
-    // force in sensor frame, in g. A low-pass gravity estimate supplies the
-    // direction of world vertical; subtracting it leaves the linear
-    // acceleration along that direction. Barometric velocity supplies the
-    // slow bias correction needed to keep the IMU velocity bounded.
+    // IMU vertical-motion diagnostics. Accelerometer values are specific force
+    // in sensor frame, in g. A low-pass gravity estimate supplies the direction
+    // of world vertical; subtracting it leaves the linear acceleration along
+    // that direction. Pressure/GPS remain the authority for absolute altitude.
     float gravityX = 0.0f, gravityY = 0.0f, gravityZ = 0.0f;
     bool imuGravityValid = false;
     float imuVerticalAccelMs2 = 0.0f;
     float imuVerticalVelMs = 0.0f;
-    float imuPredictedAltM = 0.0f;
-    bool imuAltitudeValid = false;
     static constexpr float IMU_GRAVITY_CUTOFF_HZ = 2.0f;
     static constexpr float IMU_ACCEL_CUTOFF_HZ = 2.0f;
     static constexpr float IMU_VEL_CORRECTION_TAU_S = 2.0f;
@@ -60,7 +57,7 @@ class AltitudeFusion {
 
     float computeAltitudeFromPressure(float pressurePa, float tempC) const;
 
-    float altitude() const { return imuAltitudeValid ? imuPredictedAltM : est_alt; };
+    float altitude() const { return est_alt; };
     float rise() const { return est_vel_z; };
     float imuVerticalAcceleration() const { return imuVerticalAccelMs2; };
     float imuVerticalVelocity() const { return imuVerticalVelMs; };

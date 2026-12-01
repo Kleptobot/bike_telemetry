@@ -284,6 +284,12 @@ void App::update() {
 }
 
 void App::updateIdleSleep(const physIO& io, uint32_t now) {
+    const UIScreen* activeScreen = ui.getActiveScreen();
+    if (activeScreen && activeScreen->preventsIdleSleep()) {
+        _idleActive = false;
+        return;
+    }
+
     // Any button physically down counts as user activity - it covers short
     // presses, long holds and the sleep gesture without edge-case misses.
     const bool activity = io.Up.state || io.Down.state || io.Left.state ||

@@ -18,6 +18,7 @@ namespace {
 // recovery can run instead of leaving the device frozen indefinitely.
 constexpr uint32_t MAIN_LOOP_WATCHDOG_TIMEOUT_SECONDS = 30;
 bool s_watchdogFeedEnabled = false;
+uint32_t s_resetReason = 0;
 
 void startMainLoopWatchdog() {
     if (NRF_WDT->RUNSTATUS == WDT_RUNSTATUS_RUNSTATUS_Running) {
@@ -52,6 +53,8 @@ bool started = false;
 
 void setup() {
 #if defined(NRF52_SERIES) || defined(NRF52)
+    s_resetReason = NRF_POWER->RESETREAS;
+    NRF_POWER->RESETREAS = s_resetReason;
     startMainLoopWatchdog();
 #endif
     //run the bare minimum init, GPIO and RTC
@@ -67,6 +70,10 @@ void loop() {
     if (!started) {
         Serial.begin(115200);
         delay(500);
+#if defined(NRF52_SERIES) || defined(NRF52)
+        Serial.printf("[boot] RESETREAS=0x%08lx\n",
+                      (unsigned long)s_resetReason);
+#endif
         
         HAL::inst().init(&App::instance().getModel().time().get());
 #if defined(NRF52_SERIES) || defined(NRF52)
