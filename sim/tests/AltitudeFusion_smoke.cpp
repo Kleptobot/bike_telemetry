@@ -44,10 +44,26 @@ int main() {
         AltitudeFusion fusion;
         calibrateAt(fusion, 100.0f, 100000.0f);
         fusion.altitudeDPSUpdate(100.0f, 1.0f);
+        fusion.altitudeIMUUpdate(0.0f, 0.0f, -1.0f, 0.1f);
+        for (int i = 0; i < 4; i++)
+            fusion.altitudeIMUUpdate(0.0f, 0.0f, -1.4f, 0.1f);
+
+        if (fusion.altitude() <= 100.0f) {
+            std::printf("FAIL: upward IMU motion did not advance altitude: %.3f\n",
+                        fusion.altitude());
+            failures++;
+        }
+    }
+
+    {
+        AltitudeFusion fusion;
+        calibrateAt(fusion, 100.0f, 100000.0f);
+        fusion.altitudeDPSUpdate(100.0f, 1.0f);
 
         for (int i = 0; i < 300; i++) {
             const float accelZ = (i % 2 == 0) ? -0.8f : -1.2f;
             fusion.altitudeIMUUpdate(0.0f, 0.0f, accelZ, 0.1f);
+            if (i % 10 == 9) fusion.altitudeDPSUpdate(100.0f, 1.0f);
         }
 
         if (!near(fusion.altitude(), 100.0f, 0.05f) ||
@@ -64,7 +80,7 @@ int main() {
         calibrateAt(fusion, 100.0f, 100000.0f);
         fusion.altitudeDPSUpdate(100.0f, 1.0f);
         fusion.altitudeIMUUpdate(0.0f, 0.0f, -1.0f, 0.1f);
-        fusion.altitudeIMUUpdate(0.0f, 0.0f, -0.9f, 0.1f);
+        fusion.altitudeIMUUpdate(0.0f, 0.0f, -1.1f, 0.1f);
 
         if (fusion.imuVerticalAcceleration() <= 0.0f) {
             std::printf("FAIL: positive upward acceleration had the wrong sign: %.3f m/s2\n",

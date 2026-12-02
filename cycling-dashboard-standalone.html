@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ride Dashboard (standalone)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/dist/leaflet-maplibre-gl.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--txt:#14181f;--mut:#667085;--line:#e4e7ec;--c1:#2563eb;--c2:#e11d48;--c3:#059669;--c4:#d97706;--c5:#7c3aed;--c6:#0891b2;--c7:#db2777;--c8:#65a30d;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1116;--card:#171b22;--txt:#eef1f6;--mut:#8b94a5;--line:#2a303a;--c1:#60a5fa;--c2:#fb7185;--c3:#34d399;--c4:#fbbf24;--c5:#a78bfa;--c6:#22d3ee;--c7:#f472b6;--c8:#a3e635;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1116;--card:#171b22;--txt:#eef1f6;--mut:#8b94a5;--line:#2a303a;--c1:#60a5fa;--c2:#fb7185;--c3:#34d399;--c4:#fbbf24;--c5:#a78bfa;--c6:#22d3ee;--c7:#f472b6;--c8:#a3e635;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:20px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}
+h1{font-size:22px;margin:0}
+.sub{color:var(--mut);font-size:13px}
+button,select,.btn{font:inherit;background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
+.btn.pri{background:var(--c1);border-color:var(--c1);color:#fff}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi b{display:block;font-size:22px;font-weight:650}
+.kpi span{color:var(--mut);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.card.wide{grid-column:1/-1}
+.card h2{font-size:15px;margin:0}
+.card p{margin:2px 0 10px;color:var(--mut);font-size:12px}
+.box{position:relative;height:260px}.wide .box{height:300px}
+canvas{max-width:100%}.leaflet-container canvas{max-width:none!important;max-height:none!important}
+#drop{border:2px dashed var(--line);border-radius:14px;padding:60px 20px;text-align:center;color:var(--mut)}
+#drop.over{border-color:var(--c1);color:var(--txt)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.leaflet-gl-layer{position:absolute;left:0;top:0;z-index:0}.geo,.mut{color:var(--mut)}#tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}.tab{display:inline-flex;gap:7px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer;font-size:13px}.tab.on{border-color:var(--c1);box-shadow:0 0 0 1px var(--c1)}.tab .x{color:var(--mut);margin-left:2px;font-weight:400}.tab .x:hover{color:var(--c2)}.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}.tab .sw{margin:0}#tabs label{margin-left:auto}.scrub{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}.scrub input[type=range]{flex:1;min-width:180px}.rd{width:100%;font-size:13px;color:var(--mut)}.rd b{color:var(--txt)}.leaflet-container{font:inherit;border-radius:8px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--mut);font-weight:500;position:sticky;top:0;background:var(--card)}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Ride Dashboard</h1><div class="sub" id="meta">Load a ride log CSV to begin</div></div>
+  <div><label class="btn pri">Add CSV files<input id="file" type="file" accept=".csv,text/csv" multiple hidden></label></div>
+</header>
+<div id="tabs" hidden></div>
+<div id="drop">Drop one or more ride CSVs here, or use Add CSV files. Load two or more to compare them.<br>Charts are built from whatever columns the file contains.</div>
+<div id="out" hidden><div class="kpis" id="kpis"></div><div class="grid" id="grid"></div></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let charts=[],D=null,RIDES=[],view=0,cmpX='time',cmap=null;
+const UNITS={speed:'km/h',gpsspeed:'km/h',heartrate:'bpm',cadence:'rpm',power:'W',temperature:'°C',altitude:'m',baroalt:'m',gpsaltitude:'m',distance:'m',wheelspeed:'km/h',estimatedspeed:'km/h'};
+const unit=c=>UNITS[c]?' ('+UNITS[c]+')':'';
+
+function parseCSV(t){const r=[];let row=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];
+ if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+ else if(c=='"')q=true;else if(c==','){row.push(f);f=''}
+ else if(c=='\n'||c=='\r'){if(c=='\r'&&t[i+1]=='\n')i++;row.push(f);f='';if(row.length>1||row[0]!=='')r.push(row);row=[]}
+ else f+=c}
+ if(f!==''||row.length){row.push(f);r.push(row)}return r}
+
+function parseRide(text,name){
+ const rows=parseCSV(text);if(rows.length<3){alert('No data rows found');return}
+ const hdr=rows[0].map(h=>h.trim().toLowerCase());
+ const tc=hdr.findIndex(h=>/^(time|timestamp|date|datetime)$/i.test(h));
+ const recs=[];
+ for(let k=1;k<rows.length;k++){const r=rows[k];let ts=k*1000;
+  if(tc>=0){ts=Date.parse(r[tc]);if(isNaN(ts))continue} // skips footer rows such as "#summary"
+  const o={_ts:ts};
+  hdr.forEach((h,i)=>{if(i!==tc){const v=parseFloat(r[i]);o[h]=(r[i]!==''&&isFinite(v))?v:null}});
+  recs.push(o)}
+ if(recs.length<2){alert('Could not find timestamped rows');return}
+ const stat=n=>{const v=recs.map(r=>r[n]).filter(x=>x!==null);if(v.length<recs.length*.5)return null;let mn=Infinity,mx=-Infinity,sm=0;for(const x of v){if(x<mn)mn=x;if(x>mx)mx=x;sm+=x}return mx>mn?{min:mn,max:mx,mean:sm/v.length,n:v.length}:null};
+ const cols={};hdr.forEach((h,i)=>{if(i===tc)return;const st=stat(h);if(st)cols[h]=st});
+ // map renamed or unusable columns onto the names the dashboard uses (wheelspeed -> speed, estimatedpower -> power)
+ const ALIAS={speed:['wheelspeed','estimatedspeed','gpsspeed'],power:['estimatedpower'],heartrate:['hr','heart_rate','heartratebpm'],cadence:['cadencerpm','crankcadence'],latitude:['lat'],longitude:['lon','lng','long'],temperature:['barotemperaturec','temp']},alias={};
+ for(const [c,alts] of Object.entries(ALIAS)){if(cols[c])continue;const a=alts.find(x=>cols[x]);if(a){recs.forEach(r=>r[c]=r[a]);cols[c]=cols[a];alias[c]=a}}
+ const el=cols.elapsedsec?'elapsedsec':null,t0=recs[0]._ts;
+ recs.forEach(r=>r._t=el&&r[el]!==null?r[el]:(r._ts-t0)/1000);
+ return {recs,cols,name,alias,date:tc>=0?new Date(recs[0]._ts):null};
+}
+
+const has=c=>D.cols[c];
+const avg=a=>{a=a.filter(x=>x!==null&&isFinite(x));return a.length?a.reduce((x,y)=>x+y,0)/a.length:null};
+const pct=(a,p)=>{a=a.filter(x=>x!==null).sort((x,y)=>x-y);return a[Math.floor((a.length-1)*p)]};
+const fmt=(v,d=1)=>v===null||v===undefined?'–':v.toFixed(d);
+const hms=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+'h '+String(m).padStart(2,'0')+'m':m+'m '+String(s%60).padStart(2,'0')+'s'};
+
+function series(c,n=1000){const R=D.recs,k=Math.max(1,Math.ceil(R.length/n)),out=[];
+ for(let i=0;i<R.length;i+=k){let sx=0,sy=0,m=0;for(let j=i;j<Math.min(i+k,R.length);j++){if(R[j][c]!==null){sx+=R[j]._t;sy+=R[j][c];m++}}
+  if(m)out.push({x:sx/m/60,y:sy/m})}return out}
+
+function card(title,sub,wide){const d=document.createElement('div');d.className='card'+(wide?' wide':'');
+ d.innerHTML='<h2></h2><p></p><div class="ctl"></div><div class="box"><canvas></canvas></div>';
+ d.querySelector('h2').textContent=title;d.querySelector('p').textContent=sub||'';
+ $('#grid').appendChild(d);return d}
+function add(title,sub,cfg,wide){const d=card(title,sub,wide);d.querySelector('.ctl').remove();
+ cfg.options=Object.assign({responsive:true,maintainAspectRatio:false},cfg.options||{});
+ const ch=new Chart(d.querySelector('canvas'),cfg);charts.push(ch);return ch}
+const C=()=>[css('--c1'),css('--c2'),css('--c3'),css('--c4'),css('--c5')];
+const XT={type:'linear',title:{display:true,text:'Minutes'}};
+const ds=(label,data,color,yAxisID='y',extra={})=>Object.assign({label,data,borderColor:color,backgroundColor:color+'33',yAxisID,pointRadius:0,borderWidth:1.6,tension:.2},extra);
+
+function bins(vals,n=20){vals=vals.filter(x=>x!==null);const lo=Math.min(...vals),hi=Math.max(...vals),w=(hi-lo)/n||1,cnt=Array(n).fill(0);
+ vals.forEach(v=>cnt[Math.min(n-1,Math.floor((v-lo)/w))]++);
+ return{labels:cnt.map((_,i)=>(lo+i*w).toFixed(w<1?1:0)),cnt}}
+function group(keyFn,cs){const g=new Map();D.recs.forEach(r=>{const k=keyFn(r);if(k===null||k===undefined)return;if(!g.has(k))g.set(k,[]);g.get(k).push(r)});
+ const keys=[...g.keys()].sort((a,b)=>a-b);return{keys,vals:cs.map(c=>keys.map(k=>avg(g.get(k).map(r=>r[c])))),sizes:keys.map(k=>g.get(k).length)}}
+
+function build(){
+ charts.forEach(c=>c.destroy());charts=[];$('#grid').innerHTML='';
+ const[c1,c2,c3,c4,c5]=C();
+ Chart.defaults.color=css('--mut');Chart.defaults.borderColor=css('--line');
+ const R=D.recs,dur=R[R.length-1]._t-R[0]._t;
+ const altC=['baroalt','gpsaltitude','altitude'].find(c=>has(c)&&(D.cols[c].max-D.cols[c].min)<5000);derive(altC);
+ // KPIs
+ let distKm=null;if(has('distance'))distKm=D.cols.distance.max>50?D.cols.distance.max/1000:D.cols.distance.max;
+ else if(has('distancedelta'))distKm=R.reduce((s,r)=>s+(r.distancedelta||0),0)/1000;
+ let gain=null;if(altC){const a=R.map(r=>r[altC]).filter(x=>x!==null),w=10;let prev=null;gain=0;
+  for(let i=0;i<a.length;i+=w){const m=avg(a.slice(i,i+w));if(prev!==null&&m>prev)gain+=m-prev;prev=m}}
+ if(has('totalascent'))gain=D.cols.totalascent.max;
+ let np=null;if(has('power')){const p=R.map(r=>r.power||0),w=30;let sm=0,acc=0,c=0;for(let i=0;i<p.length;i++){sm+=p[i];if(i>=w)sm-=p[i-w];if(i>=w-1){acc+=Math.pow(sm/w,4);c++}}if(c)np=Math.pow(acc/c,.25)}
+ const pl=D.alias.power?' (est.)':'';
+ const k=[['Duration',hms(dur)],distKm!==null&&['Distance',fmt(distKm,2)+' km'],has('speed')&&['Avg speed',fmt(D.cols.speed.mean)+' km/h'],has('speed')&&['Max speed',fmt(D.cols.speed.max)+' km/h'],
+  has('heartrate')&&['Avg HR',fmt(D.cols.heartrate.mean,0)+' bpm'],has('heartrate')&&['Max HR',fmt(D.cols.heartrate.max,0)+' bpm'],
+  has('cadence')&&['Avg cadence',fmt(avg(R.map(r=>r.cadence).filter(x=>x>0)),0)+' rpm'],has('cadence')&&['Not pedalling',fmt(100*R.filter(r=>r.cadence===0).length/R.filter(r=>r.cadence!==null).length,0)+'%'],
+  gain!==null&&['Elevation gain',fmt(gain,0)+' m'],has('totalascent')&&has('totaldescent')&&['Descent',fmt(D.cols.totaldescent.max,0)+' m'],has('power')&&['Avg power'+pl,fmt(D.cols.power.mean,0)+' W'],has('power')&&['Max power'+pl,fmt(D.cols.power.max,0)+' W'],np!==null&&['Normalized power'+pl,fmt(np,0)+' W'],has('wattsperkg')&&['Avg W/kg',fmt(D.cols.wattsperkg.mean,2)],has('calories')&&['Calories',fmt(D.cols.calories.max,0)+' kcal'],has('temperature')&&['Avg temp',fmt(D.cols.temperature.mean)+' °C'],['Samples',R.length.toLocaleString()]].filter(Boolean);
+ $('#kpis').innerHTML=k.map(([a,b])=>`<div class="kpi"><b>${b}</b><span>${a}</span></div>`).join('');
+ $('#meta').textContent=D.name+' · '+(D.date?D.date.toLocaleString()+' · ':'')+Object.keys(D.cols).length+' usable channels'+Object.entries(D.alias).filter(([k])=>/speed|power/.test(k)).map(([k,v])=>' · '+k+' from '+v).join('');
+
+ // 1. Speed + HR timeline
+ if(has('speed')||has('heartrate')){const dsets=[],sc={x:XT};
+  if(has('speed')){dsets.push(ds('Speed',series('speed'),c1));sc.y={position:'left',title:{display:true,text:'km/h'}}}
+  if(has('heartrate')){dsets.push(ds('Heart rate',series('heartrate'),c2,has('speed')?'y2':'y'));sc[has('speed')?'y2':'y']={position:has('speed')?'right':'left',grid:{drawOnChartArea:!has('speed')?true:false},title:{display:true,text:'bpm'}}}
+  add('Speed and heart rate','How effort tracks pace across the ride',{type:'line',data:{datasets:dsets},options:{scales:sc,interaction:{mode:'index',intersect:false}}},true)}
+ // 2. Elevation
+ if(altC){add('Elevation profile','From '+altC+(has('speed')?', with speed overlay':''),{type:'line',data:{datasets:[ds('Elevation',series(altC),c3,'y',{fill:true}),...(has('speed')?[ds('Speed',series('speed'),c1,'y2',{borderWidth:1})]:[])]},
+  options:{onHover:(e,_,ch)=>{rt.cv&&(rt.mk=ch.scales.x.getValueForPixel(e.x)*60,moveMarker(rt.mk))},scales:{x:XT,y:{title:{display:true,text:'m'}},y2:{position:'right',display:has('speed'),grid:{drawOnChartArea:false}}}}},true)}
+ // 3. Per-km splits
+ if(distKm!==null&&distKm>=0.3){const sz=distKm>=8?1000:distKm>=3?500:distKm>=1.5?250:100,g=group(r=>r._d===undefined?null:Math.floor(r._d/sz),[has('speed')&&'speed',has('heartrate')&&'heartrate'].filter(Boolean));
+  const dsets=[];g.vals.forEach((v,i)=>dsets.push(i?{type:'line',label:'Avg HR (bpm)',data:v,borderColor:c2,backgroundColor:c2,yAxisID:'y2',pointRadius:3}:{type:'bar',label:'Avg speed (km/h)',data:v,backgroundColor:c1,yAxisID:'y'}));
+  if(g.vals.length==1)dsets[0].yAxisID='y';
+  add('Distance splits ('+sz+' m)','Average pace and heart rate for each '+sz+' m of the ride',{type:'bar',data:{labels:g.keys.map(x=>fmt((x+1)*sz/1000,sz<1000?2:0)),datasets:dsets},options:{scales:{x:{title:{display:true,text:'Distance (km)'}},y:{title:{display:true,text:'km/h'}},y2:{position:'right',display:g.vals.length>1,grid:{drawOnChartArea:false}}}}})}
+ // 4. HR zones
+ if(has('hrzone')){const g=group(r=>r.hrzone,[has('speed')&&'speed'].filter(Boolean)),tot=g.sizes.reduce((a,b)=>a+b,0);
+  add('Time in heart-rate zones','Share of ride spent in each zone',{type:'doughnut',data:{labels:g.keys.map(z=>'Zone '+z+' ('+(100*g.sizes[g.keys.indexOf(z)]/tot).toFixed(0)+'%)'),datasets:[{data:g.sizes,backgroundColor:[c3,c1,c4,c5,c2],borderColor:css('--card')}]},options:{plugins:{legend:{position:'right'}}}});
+  if(g.vals.length)add('Average speed by HR zone','Pace you hold in each zone',{type:'bar',data:{labels:g.keys.map(z=>'Zone '+z),datasets:[{label:'Avg speed (km/h)',data:g.vals[0],backgroundColor:c1}]},options:{plugins:{legend:{display:false}}}})}
+ // 5. HR by speed band
+ if(has('speed')&&has('heartrate')){const g=group(r=>r.speed===null?null:Math.floor(r.speed/5)*5,['heartrate',has('cadence')&&'cadence'].filter(Boolean));
+  const dsets=[{label:'Avg HR (bpm)',data:g.vals[0],backgroundColor:c2,yAxisID:'y'}];if(g.vals[1])dsets.push({type:'line',label:'Avg cadence (rpm)',data:g.vals[1],borderColor:c4,backgroundColor:c4,yAxisID:'y2'});
+  add('Heart rate and cadence by speed band','Grouped into 5 km/h bands',{type:'bar',data:{labels:g.keys.map(x=>x+'–'+(x+5)),datasets:dsets},options:{scales:{y:{title:{display:true,text:'bpm'}},y2:{position:'right',display:!!g.vals[1],grid:{drawOnChartArea:false}}}}})}
+ // 6. Histograms
+ [['speed',c1],['heartrate',c2],['cadence',c3]].forEach(([c,col])=>{if(!has(c))return;const b=bins(R.map(r=>r[c]));
+  add(c[0].toUpperCase()+c.slice(1)+' distribution','Number of samples per value range'+unit(c),{type:'bar',data:{labels:b.labels,datasets:[{label:'Samples',data:b.cnt,backgroundColor:col,barPercentage:1,categoryPercentage:.95}]},options:{plugins:{legend:{display:false}}}})});
+ // 7. Scatters
+ const sc=(x,y,col,t)=>{if(!has(x)||!has(y))return;const pts=R.filter(r=>r[x]!==null&&r[y]!==null),st=Math.ceil(pts.length/900);
+  add(t,'Each dot is a sample',{type:'scatter',data:{datasets:[{label:t,data:pts.filter((_,i)=>i%st==0).map(r=>({x:r[x],y:r[y]})),backgroundColor:col+'88',pointRadius:2.5}]},options:{plugins:{legend:{display:false}},scales:{x:{title:{display:true,text:x+unit(x)}},y:{title:{display:true,text:y+unit(y)}}}}})};
+ sc('speed','heartrate',c2,'Speed vs heart rate');sc('cadence','speed',c3,'Cadence vs speed');
+ // 8. Cadence timeline
+ if(has('cadence'))add('Cadence over time','Zero values are coasting or stopped',{type:'line',data:{datasets:[ds('Cadence',series('cadence'),c4)]},options:{scales:{x:XT,y:{title:{display:true,text:'rpm'}}},plugins:{legend:{display:false}}}});
+ // 9. Route
+ if(has('latitude')&&has('longitude')){const d=card('Route map','',true),ctl=d.querySelector('.ctl'),s=document.createElement('select'),bm=document.createElement('select'),btn=document.createElement('button'),ms=['speed','heartrate','cadence','gradient_calc'].filter(has);
+  s.innerHTML=ms.map(m=>`<option>${m}</option>`).join('');bm.innerHTML=Object.keys(BASE).map(m=>`<option>${m}</option>`).join('');
+  const base=Object.keys(BASE)[0];bm.value=base;btn.textContent='Look up street names';
+  ctl.append(s,bm,btn);const msg=document.createElement('div');msg.className='mut';ctl.after(msg);const box=d.querySelector('.box');box.style.height='480px';box.innerHTML='';
+  const sb=document.createElement('div');sb.className='scrub';
+  sb.innerHTML='<button class="play">\u25b6 Play</button><select class="spd"><option value="10">10\u00d7</option><option value="30" selected>30\u00d7</option><option value="60">60\u00d7</option><option value="120">120\u00d7</option></select><input type="range" step="any" value="0"><label class="mut"><input type="checkbox" class="fol"> Follow</label><div class="rd">Drag the slider or press play to move along the ride.</div>';d.appendChild(sb);
+  rt={cv:box,metric:ms[0]||'speed',mk:null,card:d,base,msg,sl:sb.querySelector('input[type=range]'),rd:sb.querySelector('.rd'),fol:sb.querySelector('.fol'),dim:false,segs:[]};
+  const pb=sb.querySelector('.play'),stop=()=>{clearInterval(window.playT);window.playT=0;pb.textContent='\u25b6 Play'};
+  rt.sl.oninput=()=>{rt.dim=true;moveMarker(+rt.sl.value)};
+  pb.onclick=()=>{if(window.playT){stop();return}rt.dim=true;if(rt.mk===null||rt.mk>=+rt.sl.max-1)rt.mk=+rt.sl.min;pb.textContent='\u275a\u275a Pause';
+   window.playT=setInterval(()=>{const m=rt.mk+.05*(+sb.querySelector('.spd').value);if(m>=+rt.sl.max){stop();moveMarker(+rt.sl.max)}else moveMarker(m)},50)};
+  s.onchange=()=>{rt.metric=s.value;drawRoute(rt.cv,rt.metric,rt.mk)};bm.onchange=()=>{try{setBase(bm.value)}catch(e){console.error(e);msg.textContent='Basemap failed: '+e.message}};btn.onclick=()=>lookupStreets(btn);drawRoute(rt.cv,rt.metric,null)}
+ extras(R,altC,sc,distKm);
+ // 10. Explorer
+ const names=Object.keys(D.cols).filter(c=>!/^(elapsedsec|movingsec)$/.test(c)&&!D.alias[c]),d=card('Channel explorer','Pick any two channels from the file to overlay',true),ctl=d.querySelector('.ctl');
+ const mk=(def,none)=>{const s=document.createElement('select');s.innerHTML=(none?'<option value="">(none)</option>':'')+names.map(n=>`<option>${n}</option>`).join('');s.value=names.includes(def)?def:(none?'':names[0]);ctl.appendChild(s);return s};
+ const A=mk('speed'),B=mk('heartrate',true);let ex=null;
+ const draw=()=>{if(ex){ex.destroy();charts=charts.filter(x=>x!==ex)}
+  const dsets=[ds(A.value,series(A.value),c1,'y')],sc={x:XT,y:{position:'left',title:{display:true,text:A.value}}};
+  if(B.value){dsets.push(ds(B.value,series(B.value),c2,'y2'));sc.y2={position:'right',grid:{drawOnChartArea:false},title:{display:true,text:B.value}}}
+  ex=new Chart(d.querySelector('canvas'),{type:'line',data:{datasets:dsets},options:{responsive:true,maintainAspectRatio:false,scales:sc,interaction:{mode:'index',intersect:false}}});charts.push(ex)};
+ A.onchange=B.onchange=draw;draw();
+}
+
+const ESRI='https://server.arcgisonline.com/ArcGIS/rest/services/',OFM='OpenFreeMap \u00a9 OpenMapTiles Data from OpenStreetMap';
+const BASE={
+ 'Streets (OpenFreeMap Liberty)':{v:'https://tiles.openfreemap.org/styles/liberty',a:OFM},
+ 'Light (OpenFreeMap Positron)':{v:'https://tiles.openfreemap.org/styles/positron',a:OFM},
+ 'Bright (OpenFreeMap)':{v:'https://tiles.openfreemap.org/styles/bright',a:OFM},
+ 'Esri Streets':{u:ESRI+'World_Street_Map/MapServer/tile/{z}/{y}/{x}',a:'Tiles \u00a9 Esri'},
+ 'Esri Dark Gray':{u:ESRI+'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',a:'Tiles \u00a9 Esri',z:16},
+ 'Esri Satellite':{u:ESRI+'World_Imagery/MapServer/tile/{z}/{y}/{x}',a:'Tiles \u00a9 Esri'},
+ 'OpenStreetMap (only works over http, not file://)':{u:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',a:'\u00a9 OpenStreetMap contributors'}};
+const geo=new Map(),gkey=(la,lo)=>la.toFixed(4)+','+lo.toFixed(4);
+const gc=r=>r.latitude===null?'\u2013':`<span class="geo" data-lat="${r.latitude}" data-lon="${r.longitude}">\u2013</span>`;
+function setBase(n,o=rt){const b=BASE[n];if(o.tiles){o.tiles.remove();o.tiles=null}o.err=0;if(o.msg)o.msg.textContent='';
+ if(b.v){if(!L.maplibreGL||!window.maplibregl){o.msg.textContent='The vector map library did not load. Pick an Esri option instead.';return}
+  o.tiles=L.maplibreGL({style:b.v,attribution:b.a}).addTo(o.map);
+  const mm=o.tiles.getMaplibreMap&&o.tiles.getMaplibreMap();mm&&mm.on('error',()=>{if(o.msg)o.msg.textContent='The basemap reported a loading problem. If the map is blank, try another option.'})}
+ else{o.tiles=L.tileLayer(b.u,{maxZoom:19,maxNativeZoom:b.z||19,attribution:b.a}).addTo(o.map).bringToBack();
+  o.tiles.on('tileerror',()=>{if(++o.err===4&&o.msg)o.msg.textContent='This basemap is not loading. Try another one from the dropdown.'})}}
+function streetAt(r){if(!rt.ss)return null;let o=null;for(const s of rt.ss){if(s.t<=r._t)o=s;else break}return o}
+function tip(r){const st=streetAt(r);return (st?'<b>'+st.road+'</b><br>':'')+(r._t/60).toFixed(1)+' min'+[['speed','km/h'],['heartrate','bpm'],['cadence','rpm'],['gradient_calc','%']].filter(([c])=>r[c]!==null&&r[c]!==undefined).map(([c,u])=>`<br>${c==='gradient_calc'?'gradient':c}: ${fmt(r[c])} ${u}`).join('')}
+function readout(r){const f=(c,u,d=1)=>r[c]!==null&&r[c]!==undefined?`<b>${fmt(r[c],d)}</b> ${u}`:null,st=streetAt(r);
+ return [`<b>${hms(r._t)}</b> elapsed`+(D.date?` (${new Date(r._ts).toLocaleTimeString()})`:''),r._d!==undefined?`<b>${fmt(r._d/1000,2)}</b> km`:null,f('speed','km/h'),f('heartrate','bpm',0),f('cadence','rpm',0),f('gradient_calc','% grade'),r._alt!=null?`<b>${fmt(r._alt,0)}</b> m elevation`:null,st?'on <b>'+st.road+'</b>':null].filter(Boolean).join(' \u00b7 ')}
+function moveMarker(mk){if(!rt.map||!rt.P)return;
+ if(mk===null||mk===undefined||!isFinite(mk)){if(rt.mkr){rt.mkr.remove();rt.mkr=null}return}
+ let j=rt.P.findIndex(r=>r._t>=mk);if(j<0)j=rt.P.length-1;const r=rt.P[j],ll=[r.latitude,r.longitude];rt.mk=mk;
+ if(rt.mkr)rt.mkr.setLatLng(ll);else rt.mkr=L.circleMarker(ll,{pane:'routePane',radius:9,color:'#000',weight:3,fillColor:'#fff',fillOpacity:.95}).addTo(rt.map);
+ const h=tip(r);if(rt.mkr.getTooltip())rt.mkr.setTooltipContent(h);else rt.mkr.bindTooltip(h,{permanent:true,direction:'top',offset:[0,-10]});
+ if(rt.sl&&document.activeElement!==rt.sl)rt.sl.value=r._t;
+ if(rt.rd)rt.rd.innerHTML=readout(r);
+ rt.segs.forEach(sg=>{const on=!rt.dim||sg.t<=mk;if(sg.on!==on){sg.on=on;sg.pl.setStyle({opacity:on?.95:.3})}});
+ if(rt.fol&&rt.fol.checked)rt.map.panTo(ll,{animate:false})}
+function drawRoute(el,metric='speed',mk=null){
+ if(!window.L){el.innerHTML='<p style="padding:20px;color:var(--mut)">The map library could not load. This view needs an internet connection.</p>';return}
+ const A=D.recs.filter(r=>r.latitude!==null&&r.longitude!==null),mla=pct(A.map(r=>r.latitude),.5),mlo=pct(A.map(r=>r.longitude),.5),P=A.filter(r=>Math.abs(r.latitude-mla)<.5&&Math.abs(r.longitude-mlo)<.5); // drop GPS glitches
+ if(P.length<2)return;rt.P=P;rt.sl.min=P[0]._t;rt.sl.max=P[P.length-1]._t;
+ if(!rt.map){rt.map=L.map(el,{preferCanvas:true});rt.map.createPane('routePane').style.zIndex=450;rt.map.fitBounds(L.latLngBounds(P.map(r=>[r.latitude,r.longitude])),{padding:[24,24]});try{setBase(rt.base)}catch(e){console.error(e);if(rt.msg)rt.msg.textContent='Basemap failed: '+e.message}}
+ if(rt.layer)rt.layer.remove();const lay=rt.layer=L.layerGroup().addTo(rt.map);rt.segs=[];
+ const ok=D.cols[metric],lo=ok?pct(P.map(r=>r[metric]),.05):0,hi=ok?pct(P.map(r=>r[metric]),.95):1,st=Math.max(1,Math.floor(P.length/2500));
+ rt.card.querySelector('p').textContent=(ok?'Coloured by '+metric.replace('_calc','')+': blue = '+fmt(lo)+', red = '+fmt(hi)+'. ':'')+'Hover the route for details, or hover the elevation profile to track your position.';
+ for(let i=st;i<P.length;i+=st){const a=P[i-st],b=P[i],f=ok?Math.max(0,Math.min(1,((b[metric]??lo)-lo)/((hi-lo)||1))):.5;
+  const pl=L.polyline([[a.latitude,a.longitude],[b.latitude,b.longitude]],{pane:'routePane',color:`hsl(${220-220*f},80%,50%)`,weight:5,opacity:.9}).bindTooltip(()=>tip(b),{sticky:true}).addTo(lay);rt.segs.push({pl,t:b._t})}
+ [[P[0],'#10b981','Start'],[P[P.length-1],'#ef4444','End']].forEach(([r,c,t])=>L.circleMarker([r.latitude,r.longitude],{pane:'routePane',radius:7,color:'#fff',weight:2,fillColor:c,fillOpacity:1}).bindTooltip(t,{permanent:true,direction:'right'}).addTo(lay));
+ if(rt.mkr){rt.mkr.remove();rt.mkr=null}moveMarker(mk??rt.mk??P[0]._t)}
+
+function paintGeo(){document.querySelectorAll('.geo').forEach(el=>{const g=geo.get(gkey(+el.dataset.lat,+el.dataset.lon));if(g)el.textContent=g.road})}
+async function lookupStreets(btn){
+ const P=rt.P;if(!P)return;btn.disabled=true;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ const tot=P[P.length-1]._d-P[0]._d,gap=Math.max(400,tot/60),ss=[];let nx=P[0]._d;
+ P.forEach((r,i)=>{if(r._d>=nx){ss.push({i,r});nx=r._d+gap}});
+ const pts=[...ss.map(x=>[x.r.latitude,x.r.longitude]),...[...document.querySelectorAll('.geo')].map(el=>[+el.dataset.lat,+el.dataset.lon])];
+ const todo=[...new Map(pts.map(j=>[gkey(...j),j])).values()].filter(j=>!geo.has(gkey(...j)));let n=0;
+ for(const [la,lo] of todo){btn.textContent=`Looking up ${++n}/${todo.length}\u2026`;
+  try{const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&lat=${la}&lon=${lo}`);if(!r.ok)throw 0;const j=await r.json(),a=j.address||{};
+   geo.set(gkey(la,lo),{road:a.road||a.cycleway||a.path||a.footway||a.pedestrian||j.name||'Unnamed'})}
+  catch(e){btn.textContent='Lookup failed (needs internet). Retry';btn.disabled=false;paintGeo();return}
+  paintGeo();await sleep(1100)}
+ // aggregate streets ridden
+ const m=new Map();ss.forEach((x,k)=>{const road=(geo.get(gkey(x.r.latitude,x.r.longitude))||{}).road;if(!road)return;const b=(ss[k+1]||{i:P.length-1}).i,seg=P.slice(x.i,b+1),
+  o=m.get(road)||{d:0,t:0,h:[]};o.d+=P[b]._d-P[x.i]._d;o.t+=P[b]._t-P[x.i]._t;seg.forEach(r=>r.heartrate!==null&&o.h.push(r.heartrate));m.set(road,o)});
+ rt.ss=ss.map(x=>({t:x.r._t,road:(geo.get(gkey(x.r.latitude,x.r.longitude))||{}).road})).filter(x=>x.road);
+ const rows=[...m.entries()].sort((a,b)=>b[1].d-a[1].d).map(([r,o])=>[r,fmt(o.d/1000,2)+' km',hms(o.t),o.t>0?fmt(o.d/o.t*3.6)+' km/h':'\u2013',o.h.length?fmt(avg(o.h),0)+' bpm':'\u2013']);
+ if(rt.sc)rt.sc.remove();tbl('Streets ridden','Route sampled about every '+Math.round(gap)+' m; each sample\u2019s street is credited with the stretch after it',['Street','Distance','Time','Avg speed','Avg HR'],rows);
+ rt.sc=$('#grid').lastElementChild;rt.card.after(rt.sc);btn.textContent='Refresh street names';btn.disabled=false}
+
+let rt={};
+const sd=a=>{a=a.filter(x=>x!==null&&x!==undefined);if(a.length<2)return null;const m=avg(a);return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/a.length)};
+const segs=(R,pred,tol)=>{const o=[];let s=null,e=0,g=0;R.forEach((r,i)=>{if(pred(r,i)){if(s===null)s=i;e=i;g=0}else if(s!==null&&++g>tol){o.push([s,e]);s=null}});if(s!==null)o.push([s,e]);return o};
+function reg(n){let lo=Infinity,hi=-Infinity,s=0,c=0;D.recs.forEach(r=>{const x=r[n];if(x!==null&&x!==undefined){if(x<lo)lo=x;if(x>hi)hi=x;s+=x;c++}});if(c&&hi>lo)D.cols[n]={min:lo,max:hi,mean:s/c,n:c}}
+function derive(altC){clearInterval(window.playT);window.playT=0;rt={};const R=D.recs;let last=0;
+ R.forEach(r=>{r._d=last=(has('distance')&&r.distance!==null)?(D.cols.distance.max>50?r.distance:r.distance*1000):last+(has('distancedelta')&&!has('distance')?(r.distancedelta||0):0);r.gradient_calc=null;if(has('imugyroz'))r.turn_rate=Math.abs(r.imugyroz)});
+ if(altC){const al=R.map(r=>r[altC]),sm=al.map((_,i)=>avg(al.slice(Math.max(0,i-3),i+4)));
+  R.forEach((r,i)=>{const a=Math.max(0,i-5),b=Math.min(R.length-1,i+5),dd=R[b]._d-R[a]._d;r._alt=sm[i];if(dd>20&&sm[a]!==null&&sm[b]!==null)r.gradient_calc=Math.max(-25,Math.min(25,(sm[b]-sm[a])/dd*100))});reg('gradient_calc')}
+ if(has('grade')&&D.cols.grade.min>=-40&&D.cols.grade.max<=40){const gr=R.map(r=>r.grade);R.forEach((r,i)=>{r.gradient_calc=avg(gr.slice(Math.max(0,i-4),i+5))});reg('gradient_calc')}
+ if(has('imugyroz'))reg('turn_rate')}
+
+function tbl(title,sub,head,rows){const d=card(title,sub);d.querySelector('.ctl').remove();const b=d.querySelector('.box');b.style.height='auto';b.style.maxHeight='260px';b.style.overflow='auto';
+ b.innerHTML='<table><thead><tr>'+head.map(h=>`<th>${h}</th>`).join('')+'</tr></thead><tbody>'+(rows.length?rows.map(r=>'<tr>'+r.map(c=>`<td>${c}</td>`).join('')+'</tr>').join(''):`<tr><td colspan="${head.length}">None detected</td></tr>`)+'</tbody></table>'}
+
+function extras(R,altC,sc,distKm){
+ const[c1,c2,c3,c4,c5]=C(),g=has('gradient_calc'),tm=r=>(r._t/60).toFixed(1),lg={plugins:{legend:{display:false}}};
+ const roll=(fn,w=60,st=10)=>{const o=[];for(let i=0;i<R.length;i+=st){const y=fn(R.slice(Math.max(0,i-w+1),i+1));if(y!==null&&isFinite(y))o.push({x:R[i]._t/60,y})}return o};
+ const y2={position:'right',grid:{drawOnChartArea:false}};
+ // Sensor data quality
+ const vf=Object.keys(D.cols).filter(c=>/valid$/.test(c));
+ if(vf.length)tbl('Sensor data quality','Share of samples flagged valid, for sensors that dropped out at least once',['Channel','Valid','Dropped samples'],vf.map(c=>{const n=R.filter(r=>r[c]!==null).length,ok=R.filter(r=>r[c]>0).length;return[c.replace(/valid$/,''),fmt(100*ok/n)+'%',String(n-ok)]}));
+ // Power
+ if(has('power')){const lab=D.alias.power?' (estimated)':'',hr=has('heartrate');
+  add('Power'+lab,'Raw and 30 s average'+(hr?', with heart rate':''),{type:'line',data:{datasets:[ds('Power',series('power'),c3+'88','y',{borderWidth:1,backgroundColor:'transparent'}),ds('30 s avg',roll(W=>avg(W.map(r=>r.power)),30),c3,'y',{borderWidth:2.2,backgroundColor:'transparent'}),...(hr?[ds('Heart rate',series('heartrate'),c2,'y2',{borderWidth:1.2,backgroundColor:'transparent'})]:[])]},options:{scales:{x:XT,y:{title:{display:true,text:'W'}},y2:Object.assign({},y2,{display:hr})},interaction:{mode:'index',intersect:false}}},true);
+  const t=R.map(r=>r._t),p=R.map(r=>r.power||0),cum=[0];p.forEach((v,i)=>cum.push(cum[i]+v));
+  const durs=[5,10,30,60,120,300,600,1200,1800,3600].filter(d=>d<=t[t.length-1]-t[0]),mm=durs.map(d=>{let best=0,j=0;for(let i=0;i<t.length;i++){while(t[i]-t[j]>d)j++;if(t[i]-t[j]>=d*.95){const v=(cum[i+1]-cum[j])/(i-j+1);if(v>best)best=v}}return best});
+  add('Best power by duration','Highest average'+lab+' power held for each duration (mean-max curve)',{type:'bar',data:{labels:durs.map(d=>d<60?d+'s':d/60+' min'),datasets:[{label:'Best avg power (W)',data:mm,backgroundColor:c3}]},options:Object.assign({scales:{y:{title:{display:true,text:'W'}}}},lg)});
+  sc('power','speed',c3,'Speed vs power');sc('power','heartrate',c2,'Heart rate vs power')}
+ // Speed sources and wheel vs GPS distance
+ const srcs=['wheelspeed','gpsspeed','estimatedspeed'].filter(has);
+ if(srcs.length>1)add('Speed sources compared','Wheel sensor, GPS and estimated speed together. Gaps point to GPS lag, sensor dropouts or calibration',{type:'line',data:{datasets:srcs.map((c,i)=>ds(c,series(c),[c1,c2,c4][i]))},options:{scales:{x:XT,y:{title:{display:true,text:'km/h'}}},interaction:{mode:'index',intersect:false}}},true);
+ if(has('wheeltotaldistance')&&has('gpstotaldistance')){const w=D.cols.wheeltotaldistance.max,gp=D.cols.gpstotaldistance.max;
+  add('Wheel vs GPS distance','Cumulative distance. GPS ended '+fmt(Math.abs(gp-w)/w*100)+'% '+(gp>=w?'longer':'shorter')+' than the wheel sensor. A steady gap across rides can mean the wheel-size setting is slightly off',{type:'line',data:{datasets:[ds('Wheel (m)',series('wheeltotaldistance'),c1),ds('GPS (m)',series('gpstotaldistance'),c2)]},options:{scales:{x:XT,y:{title:{display:true,text:'m'}}}}})}
+ // Speed by gradient
+ if(g&&has('speed')){const q=group(r=>r.gradient_calc===null?null:Math.round(r.gradient_calc/2)*2,['speed']),ix=q.keys.map((_,i)=>i).filter(i=>q.sizes[i]>=5);
+  add('Speed by gradient','Average speed per 2% gradient band (from the device grade channel when it looks valid, otherwise computed from smoothed altitude and distance). Red is uphill, green is downhill',{type:'bar',data:{labels:ix.map(i=>q.keys[i]+'%'),datasets:[{label:'Avg speed (km/h)',data:ix.map(i=>q.vals[0][i]),backgroundColor:ix.map(i=>q.keys[i]>0?c2:c3)}]},options:lg})}
+ // Climbs
+ if(g){const cl=segs(R,r=>r.gradient_calc!==null&&r.gradient_calc>=2,10).map(([a,b])=>({a,b,len:R[b]._d-R[a]._d,gain:R[b]._alt-R[a]._alt})).filter(c=>c.len>=200&&c.gain>=6);
+  tbl('Detected climbs','Sustained sections above 2% gradient',['Start','Length','Gain','Avg grade','Time','Avg speed','Avg HR','Street'],cl.map(c=>{const S=R.slice(c.a,c.b+1);return[tm(R[c.a])+' min',fmt(c.len/1000,2)+' km',fmt(c.gain,0)+' m',fmt(c.gain/c.len*100)+'%',hms(R[c.b]._t-R[c.a]._t),fmt(avg(S.map(r=>r.speed)))+' km/h',fmt(avg(S.map(r=>r.heartrate)),0)+' bpm',gc(R[c.a])]}))}
+ if(has('speed')){
+  // Stops + HR recovery
+  const st=segs(R,r=>r.speed!==null&&r.speed<1.5,3).filter(([a,b])=>R[b]._t-R[a]._t>=5),tot=st.reduce((s,[a,b])=>s+R[b]._t-R[a]._t,0),at=s=>{const r=R.find(r=>r._t>=s);return r?r.heartrate:null};
+  tbl('Stops and heart-rate recovery',st.length+' stops, '+hms(tot)+' stopped in total. Recovery is only meaningful for stops longer than 30 s',['At','Stopped','HR at stop','HR +30 s','HR +60 s','Street'],st.slice(0,15).map(([a,b])=>{const t0=R[a]._t;return[tm(R[a])+' min',hms(R[b]._t-t0),fmt(R[a].heartrate,0),fmt(at(t0+30),0),fmt(at(t0+60),0),gc(R[a])]}));
+  // Braking
+  const br=[],su=[];let lb=-99,ls=-99;R.forEach((r,i)=>{if(i<10||r.speed===null)return;const d=R[i-5].speed-r.speed,u=r.speed-R[i-10].speed;if(d>=5&&i-lb>=20){br.push({i,d});lb=i}if(u>=6&&i-ls>=30){su.push({x:r._t/60,y:r.speed});ls=i}});
+  tbl('Braking events','Speed drops of 5+ km/h within 5 s (largest first)',['At','From','To','Drop','Street'],br.sort((a,b)=>b.d-a.d).slice(0,12).map(({i,d})=>[tm(R[i])+' min',fmt(R[i-5].speed)+' km/h',fmt(R[i].speed)+' km/h','-'+fmt(d)+' km/h',gc(R[i])]));
+  // Pace consistency + surges
+  add('Pace consistency and surges','Rolling 30 s speed variability, with sudden accelerations (+6 km/h in 10 s) marked. '+su.length+' surges',{type:'line',data:{datasets:[ds('Speed',series('speed'),c1),ds('Variability (σ, km/h)',roll(W=>sd(W.map(r=>r.speed)),30),c4,'y2'),{type:'scatter',label:'Surge',data:su,backgroundColor:c2,pointRadius:5,yAxisID:'y'}]},options:{scales:{x:XT,y:{title:{display:true,text:'km/h'}},y2}}},true)}
+ // HR drift
+ if(has('speed')&&has('heartrate')){const mid=R[Math.floor(R.length/2)]._t,k=r=>r.speed===null?null:Math.floor(r.speed/5)*5;
+  const f=h=>{const m=new Map();R.filter(r=>(r._t<mid)===h&&k(r)!==null&&r.heartrate!==null).forEach(r=>{const x=k(r);(m.get(x)||m.set(x,[]).get(x)).push(r.heartrate)});return m};
+  const a=f(true),b=f(false),ks=[...a.keys()].filter(x=>b.has(x)&&a.get(x).length>=10&&b.get(x).length>=10).sort((x,y)=>x-y);
+  add('Heart-rate drift','Average HR at the same speed, first half vs second half. Higher in the second half suggests fatigue or dehydration',{type:'bar',data:{labels:ks.map(x=>x+'–'+(x+5)+' km/h'),datasets:[{label:'First half',data:ks.map(x=>avg(a.get(x))),backgroundColor:c1},{label:'Second half',data:ks.map(x=>avg(b.get(x))),backgroundColor:c2}]},options:{scales:{y:{title:{display:true,text:'bpm'}}}}});
+  add('Efficiency over time','Speed per heart rate (km/h per 100 bpm), rolling 1 min. Rising means more speed for the same effort',{type:'line',data:{datasets:[ds('Efficiency',roll(W=>{const s=avg(W.map(r=>r.speed)),h=avg(W.map(r=>r.heartrate));return s!==null&&h?s/h*100:null},60),c3)]},options:Object.assign({scales:{x:XT}},lg)})}
+ if(has('calories'))add('Calorie burn rate','kcal per minute, rolling 1 min',{type:'line',data:{datasets:[ds('kcal/min',roll(W=>{const a=W[0],b=W[W.length-1],dt=b._t-a._t;return dt>5&&a.calories!==null&&b.calories!==null?(b.calories-a.calories)/dt*60:null},60),c4,'y',{fill:true})]},options:Object.assign({scales:{x:XT}},lg)});
+ // Gears
+ if(has('gearratio')){const b=bins(R.map(r=>r.gearratio>0?r.gearratio:null),15);add('Gear ratio usage','Samples per gear ratio (zero excluded)',{type:'bar',data:{labels:b.labels,datasets:[{label:'Samples',data:b.cnt,backgroundColor:c5,barPercentage:1,categoryPercentage:.95}]},options:lg})}
+ if(has('shiftcount'))add('Shifting activity','Gear shifts per minute, rolling 2 min',{type:'line',data:{datasets:[ds('Shifts/min',roll(W=>{const a=W[0],b=W[W.length-1],dt=b._t-a._t;return dt>5&&a.shiftcount!==null&&b.shiftcount!==null?(b.shiftcount-a.shiftcount)/dt*60:null},120),c5,'y',{fill:true})]},options:Object.assign({scales:{x:XT}},lg)});
+ sc('gearratio','cadence',c5,'Cadence vs gear ratio');
+ // Pedalling share
+ if(has('cadence')){const p=R.filter(r=>r.cadence!==null),pc=100*p.filter(r=>r.cadence>0).length/p.length;
+  add('Pedalling vs coasting','Share of each minute with cadence above zero. Overall '+fmt(pc,0)+'% pedalling',{type:'line',data:{datasets:[ds('Pedalling %',roll(W=>{const w=W.filter(r=>r.cadence!==null);return w.length?100*w.filter(r=>r.cadence>0).length/w.length:null},60),c3,'y',{fill:true})]},options:Object.assign({scales:{x:XT,y:{min:0,max:100}}},lg)})}
+ // GPS quality
+ if(has('gpssats')||has('gpshdop')){const ds2=[],s={x:XT};if(has('gpssats')){ds2.push(ds('Satellites',series('gpssats'),c1));s.y={title:{display:true,text:'satellites'}}}
+  if(has('gpshdop')){ds2.push(ds('HDOP (lower is better)',series('gpshdop'),c2,has('gpssats')?'y2':'y'));if(has('gpssats'))s.y2=y2}
+  add('GPS quality','Satellite count and horizontal dilution of precision',{type:'line',data:{datasets:ds2},options:{scales:s}})}
+ // Temperature + pressure
+ if(has('temperature')||has('baropressurepa')){const ds2=[],s={x:XT};if(has('temperature')){ds2.push(ds('Temperature (°C)',series('temperature'),c4));s.y={title:{display:true,text:'°C'}}}
+  if(has('baropressurepa')){ds2.push(ds('Pressure (hPa)',series('baropressurepa').map(p=>({x:p.x,y:p.y/100})),c1,has('temperature')?'y2':'y'));if(has('temperature'))s.y2=y2}
+  add('Temperature and pressure','Temperature drift and barometric pressure (a rough weather and altitude proxy)',{type:'line',data:{datasets:ds2},options:{scales:s}})}
+ // Roughness
+ const vc=['imuverticalacceleration','imuaccelz'].find(has);
+ if(vc){const per=R[R.length-1]._d>=3000,key=r=>per?Math.floor(r._d/1000):Math.floor(r._t/60),m=new Map();
+  R.forEach(r=>{if(r[vc]===null)return;const k=key(r);(m.get(k)||m.set(k,[]).get(k)).push(r[vc])});const ks=[...m.keys()].sort((a,b)=>a-b);
+  add('Road roughness','Std deviation of vertical acceleration per '+(per?'km':'minute')+'. Higher means a rougher ride',{type:'bar',data:{labels:ks.map(x=>x+1),datasets:[{label:'Roughness',data:ks.map(k=>sd(m.get(k))),backgroundColor:c4}]},options:Object.assign({scales:{x:{title:{display:true,text:per?'Kilometre':'Minute'}}}},lg)})}
+ // Cornering
+ sc('speed','turn_rate',c2,'Cornering: speed vs turn rate (gyro Z magnitude)');
+}
+
+
+// ---------- multi-ride loading and comparison ----------
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const PAL=()=>['--c1','--c2','--c3','--c4','--c5','--c6','--c7','--c8'].map(css);
+const withD=(ride,fn)=>{const old=D;D=ride;try{return fn()}finally{D=old}};
+function killMaps(){try{rt.map&&rt.map.remove()}catch(e){}try{cmap&&cmap.map&&cmap.map.remove()}catch(e){}rt={};cmap=null;clearInterval(window.playT);window.playT=0}
+async function addFiles(files){
+ for(const f of [...files]){if(!/\.(csv|txt)$/i.test(f.name)&&f.type!=='text/csv')continue;const d=parseRide(await f.text(),f.name);if(!d)continue;
+  if(RIDES.some(r=>r.name===d.name&&r.recs.length===d.recs.length&&r.recs[0]._ts===d.recs[0]._ts))continue;
+  d.label=d.date?d.date.toLocaleDateString(undefined,{day:'numeric',month:'short'})+' '+d.date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):f.name.replace(/\.[^.]+$/,'');RIDES.push(d)}
+ RIDES.sort((a,b)=>a.recs[0]._ts-b.recs[0]._ts);
+ const seen={};RIDES.forEach(r=>{seen[r.label]=(seen[r.label]||0)+1;if(seen[r.label]>1)r.label+=' ('+seen[r.label]+')'});
+ view=RIDES.length>1?'compare':0;render()}
+function render(){killMaps();const any=RIDES.length>0;$('#drop').hidden=any;$('#out').hidden=!any;tabs();if(!any)return;
+ if(view==='compare'&&RIDES.length>1)buildCompare();else{view=typeof view==='number'&&RIDES[view]?view:0;D=RIDES[view];build()}}
+function tabs(){const el=$('#tabs'),P=PAL();el.hidden=RIDES.length<1;
+ el.innerHTML=(RIDES.length>1?`<span class="tab ${view==='compare'?'on':''}" data-v="compare"><b>Compare (${RIDES.length})</b></span>`:'')+RIDES.map((r,i)=>`<span class="tab ${view===i?'on':''}" data-v="${i}" title="${esc(r.name)}"><span class="sw" style="background:${P[i%8]}"></span>${esc(r.label)}<b class="x" data-x="${i}" title="Remove">\u00d7</b></span>`).join('')+(view==='compare'?`<label class="mut">Overlay X axis <select id="xm"><option value="time">Time</option><option value="dist"${cmpX==='dist'?' selected':''}>Distance</option></select></label>`:'')}
+$('#tabs').onclick=e=>{const x=e.target.closest('[data-x]');if(x){RIDES.splice(+x.dataset.x,1);view=RIDES.length>1?'compare':0;render();return}const t=e.target.closest('[data-v]');if(t){view=t.dataset.v==='compare'?'compare':+t.dataset.v;render()}};
+$('#tabs').onchange=e=>{if(e.target.id==='xm'){cmpX=e.target.value;render()}};
+
+function rideStats(ride){return withD(ride,()=>{const R=ride.recs,altC=['baroalt','gpsaltitude','altitude'].find(c=>has(c)&&(D.cols[c].max-D.cols[c].min)<5000);derive(altC);ride.hasAlt=!!altC;
+ const dur=R[R.length-1]._t-R[0]._t,m=(n,k)=>has(n)?D.cols[n][k]:null;let distKm=null;
+ if(has('distance'))distKm=D.cols.distance.max>50?D.cols.distance.max/1000:D.cols.distance.max;else if(has('distancedelta'))distKm=R.reduce((s,r)=>s+(r.distancedelta||0),0)/1000;
+ let gain=null;if(altC){const a=R.map(r=>r[altC]).filter(x=>x!==null);let prev=null;gain=0;for(let i=0;i<a.length;i+=10){const v=avg(a.slice(i,i+10));if(prev!==null&&v>prev)gain+=v-prev;prev=v}}if(has('totalascent'))gain=D.cols.totalascent.max;
+ let np=null;if(has('power')){const p=R.map(r=>r.power||0),w=30;let sm=0,acc=0,c=0;for(let i=0;i<p.length;i++){sm+=p[i];if(i>=w)sm-=p[i-w];if(i>=w-1){acc+=Math.pow(sm/w,4);c++}}if(c)np=Math.pow(acc/c,.25)}
+ const sp=m('speed','mean'),hr=m('heartrate','mean');
+ return{dur,distKm,gain,np,avgSpeed:sp,maxSpeed:m('speed','max'),avgHR:hr,maxHR:m('heartrate','max'),avgCad:avg(R.map(r=>r.cadence).filter(x=>x>0)),avgPower:m('power','mean'),kcal:m('calories','max'),eff:sp&&hr?sp/hr*100:null}})}
+function serX(ride,c,mode,n=500){const R=ride.recs,k=Math.max(1,Math.ceil(R.length/n)),out=[];
+ for(let i=0;i<R.length;i+=k){let sx=0,sy=0,m=0;for(let j=i;j<Math.min(i+k,R.length);j++){const y=R[j][c],x=mode==='dist'?R[j]._d/1000:R[j]._t/60;if(y!==null&&y!==undefined&&isFinite(x)){sx+=x;sy+=y;m++}}if(m)out.push({x:sx/m,y:sy/m})}return out}
+
+function buildCompare(){
+ charts.forEach(c=>c.destroy());charts=[];$('#grid').innerHTML='';
+ Chart.defaults.color=css('--mut');Chart.defaults.borderColor=css('--line');
+ const PA=PAL(),[c1,c2,c3,c4,c5]=PA,S=RIDES.map(r=>r.st=rideStats(r)),L2=RIDES.map(r=>r.label),sum=k=>S.reduce((a,x)=>a+(x[k]||0),0);
+ const kpi=(a,b)=>`<div class="kpi"><b>${b}</b><span>${a}</span></div>`,bi=S.reduce((b,x,i)=>x.avgSpeed>(S[b].avgSpeed||0)?i:b,0);
+ $('#kpis').innerHTML=kpi('Rides compared',RIDES.length)+kpi('Total distance',fmt(sum('distKm'),1)+' km')+kpi('Total time',hms(sum('dur')))+kpi('Total climbing',fmt(sum('gain'),0)+' m')+(S[bi].avgSpeed?kpi('Fastest average',fmt(S[bi].avgSpeed)+' km/h \u00b7 '+esc(RIDES[bi].label)):'');
+ $('#meta').textContent='Comparing '+RIDES.length+' rides. Click a ride tab to see it on its own';
+ const f=(v,d=1,u='')=>v===null||v===undefined||!isFinite(v)?'\u2013':v.toFixed(d)+u;
+ // summary table
+ tbl('Ride summary','One row per ride',['Ride','Date','Time','Distance','Avg speed','Max speed','Avg HR','Max HR','Avg cadence','Climb','Avg power','Norm. power','Calories','km/h per 100 bpm'],
+  S.map((x,i)=>[`<span class="sw" style="background:${PA[i%8]}"></span>${esc(RIDES[i].label)}`,RIDES[i].date?RIDES[i].date.toLocaleDateString():'\u2013',hms(x.dur),f(x.distKm,2,' km'),f(x.avgSpeed,1,' km/h'),f(x.maxSpeed,1,' km/h'),f(x.avgHR,0,' bpm'),f(x.maxHR,0,' bpm'),f(x.avgCad,0,' rpm'),f(x.gain,0,' m'),f(x.avgPower,0,' W'),f(x.np,0,' W'),f(x.kcal,0),f(x.eff,1)]));
+ $('#grid').lastElementChild.classList.add('wide');
+ // routes map
+ if(window.L&&RIDES.some(r=>r.cols.latitude))compareMap();
+ // overlays
+ const okX=r=>cmpX==='time'||r.recs[r.recs.length-1]._d>0,hasM=(r,k)=>k==='_alt'?r.hasAlt:!!r.cols[k];
+ const overlay=(title,sub,key,yt)=>{const d=RIDES.map((r,i)=>[r,i]).filter(([r])=>hasM(r,key)&&okX(r)).map(([r,i])=>ds(r.label,serX(r,key,cmpX),PA[i%8],'y',{backgroundColor:'transparent'}));if(!d.length)return;
+  add(title,sub,{type:'line',data:{datasets:d},options:{scales:{x:{type:'linear',title:{display:true,text:cmpX==='dist'?'Kilometres':'Minutes'}},y:{title:{display:true,text:yt}}},interaction:{mode:'nearest',intersect:false}}})};
+ overlay('Speed','Each ride overlaid. Switch the X axis above to line rides up by distance','speed','km/h');
+ overlay('Heart rate','','heartrate','bpm');
+ overlay('Power','Estimated where no power meter was recorded','power','W');
+ overlay('Cadence','','cadence','rpm');
+ overlay('Elevation','Smoothed, each ride at its own absolute altitude','_alt','m');
+ // per-ride summary bars
+ const bars=(title,sub,sets,yt,y2t)=>{if(!sets.some(s=>S.some(x=>x[s[1]]!==null&&x[s[1]]!==undefined)))return;
+  add(title,sub,{type:'bar',data:{labels:L2,datasets:sets.map(([l,k,col,ax])=>({label:l,data:S.map(x=>x[k]),backgroundColor:col,yAxisID:ax||'y'}))},options:{scales:{y:{title:{display:true,text:yt}},...(y2t?{y2:{position:'right',title:{display:true,text:y2t},grid:{drawOnChartArea:false}}}:{})}}})};
+ bars('Speed by ride','Average and maximum',[['Average (km/h)','avgSpeed',c1],['Max (km/h)','maxSpeed',c4]],'km/h');
+ bars('Heart rate by ride','Average and maximum',[['Average (bpm)','avgHR',c2],['Max (bpm)','maxHR',c4]],'bpm');
+ bars('Distance and climbing','',[['Distance (km)','distKm',c1],['Climb (m)','gain',c3,'y2']],'km','m');
+ bars('Power by ride','Average and normalized',[['Average (W)','avgPower',c3],['Normalized (W)','np',c5]],'W');
+ bars('Efficiency by ride','Speed per 100 bpm of average heart rate. Higher means more speed for the same effort',[['km/h per 100 bpm','eff',c3]],'km/h per 100 bpm');
+ // HR zones
+ const zr=RIDES.filter(r=>r.cols.hrzone);
+ if(zr.length){const mz=Math.max(...zr.map(r=>r.cols.hrzone.max)),zs=[...Array(mz+1).keys()],zc=['#94a3b8',c3,c1,c4,c2,c5];
+  add('Time in heart-rate zones','Share of each ride spent in each zone',{type:'bar',data:{labels:zr.map(r=>r.label),datasets:zs.map(z=>({label:'Zone '+z,backgroundColor:zc[z%6],data:zr.map(r=>{const n=r.recs.filter(x=>x.hrzone!==null).length;return 100*r.recs.filter(x=>x.hrzone===z).length/n})}))},options:{indexAxis:'y',scales:{x:{stacked:true,max:100,title:{display:true,text:'% of time'}},y:{stacked:true}}}})}
+ // distributions
+ const dist=(key,title,unit)=>{const rs=RIDES.map((r,i)=>[r,i]).filter(([r])=>r.cols[key]);if(!rs.length)return;
+  const lo=Math.min(...rs.map(([r])=>r.cols[key].min)),hi=Math.max(...rs.map(([r])=>r.cols[key].max)),n=20,w=(hi-lo)/n||1;
+  add(title,'Share of samples in each range ('+unit+')',{type:'line',data:{labels:Array.from({length:n},(_,i)=>(lo+i*w).toFixed(w<1?1:0)),datasets:rs.map(([r,i])=>{const v=r.recs.map(x=>x[key]).filter(x=>x!==null),cnt=Array(n).fill(0);v.forEach(x=>cnt[Math.min(n-1,Math.floor((x-lo)/w))]++);return ds(r.label,cnt.map(c=>100*c/v.length),PA[i%8],'y',{tension:.35,backgroundColor:'transparent'})})},options:{scales:{y:{title:{display:true,text:'% of samples'}}}}})};
+ dist('speed','Speed distribution','km/h');dist('heartrate','Heart rate distribution','bpm');dist('power','Power distribution','W');
+ // speed by gradient
+ const gr=RIDES.map((r,i)=>[r,i]).filter(([r])=>r.cols.gradient_calc&&r.cols.speed);
+ if(gr.length)add('Speed by gradient','Average speed per 2% gradient band. Shows how each ride handled flats, climbs and descents',{type:'line',data:{datasets:gr.map(([r,i])=>{const m=new Map();r.recs.forEach(x=>{if(x.gradient_calc===null||x.speed===null)return;const k=Math.round(x.gradient_calc/2)*2;(m.get(k)||m.set(k,[]).get(k)).push(x.speed)});
+   return ds(r.label,[...m.entries()].filter(([,v])=>v.length>=5).sort((a,b)=>a[0]-b[0]).map(([k,v])=>({x:k,y:avg(v)})),PA[i%8],'y',{pointRadius:3,backgroundColor:'transparent'})})},options:{scales:{x:{type:'linear',title:{display:true,text:'Gradient (%)'}},y:{title:{display:true,text:'km/h'}}}}});
+}
+
+function compareMap(){
+ const d=card('Routes','Every ride on one map. Hover a line to see which ride it is',true),box=d.querySelector('.box'),ctl=d.querySelector('.ctl'),bm=document.createElement('select'),msg=document.createElement('div'),PA=PAL();
+ box.style.height='420px';box.innerHTML='';bm.innerHTML=Object.keys(BASE).map(m=>`<option>${m}</option>`).join('');msg.className='mut';ctl.append(bm);ctl.after(msg);
+ cmap={tiles:null,msg,err:0,map:L.map(box,{preferCanvas:true})};const pts=[];
+ RIDES.forEach((r,i)=>{const A=r.recs.filter(x=>x.latitude!==null&&x.longitude!==null);if(A.length<2)return;const mla=pct(A.map(x=>x.latitude),.5),mlo=pct(A.map(x=>x.longitude),.5),
+  ll=A.filter(x=>Math.abs(x.latitude-mla)<.5&&Math.abs(x.longitude-mlo)<.5).map(x=>[x.latitude,x.longitude]);if(ll.length<2)return;ll.forEach(p=>pts.push(p));
+  L.polyline(ll,{color:PA[i%8],weight:4,opacity:.85}).bindTooltip(esc(r.label),{sticky:true}).addTo(cmap.map)});
+ if(!pts.length){box.innerHTML='<p class="mut">No GPS data in these rides.</p>';return}
+ cmap.map.fitBounds(L.latLngBounds(pts),{padding:[24,24]});
+ try{setBase(bm.value,cmap)}catch(e){console.error(e);msg.textContent='Basemap failed: '+e.message}
+ bm.onchange=()=>{try{setBase(bm.value,cmap)}catch(e){msg.textContent='Basemap failed: '+e.message}}}
+
+$('#file').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+['dragover','dragenter'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();$('#drop').classList.add('over')}));
+document.addEventListener('dragleave',()=>$('#drop').classList.remove('over'));
+document.addEventListener('drop',e=>{e.preventDefault();$('#drop').classList.remove('over');addFiles(e.dataTransfer.files)});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>RIDES.length&&render());
+</script>
+</body>
+</html>
