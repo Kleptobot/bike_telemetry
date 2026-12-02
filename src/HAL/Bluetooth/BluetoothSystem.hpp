@@ -13,6 +13,7 @@
 #include "cps.hpp"
 #include "HAL/BluetoothInterface.hpp"
 #include "HAL/StorageInterface.hpp"
+#include "BluetoothDiagnostics.hpp"
 #include "SpscRing.hpp"
 
 /**
@@ -63,7 +64,9 @@ class BluetoothSystem {
     * Sets the bluetooth system mode
     * @param mode Enum state to set as the new state
     */
-    static void setMode(E_Type_BT_Mode mode) { _mode = mode; }
+    static void setMode(E_Type_BT_Mode mode);
+    static void closeDiagnostics() { BluetoothDiagnostics::pause(); }
+    static void resumeDiagnostics() { BluetoothDiagnostics::resume(); }
 
     /**
     * Load devices from file
@@ -96,6 +99,7 @@ class BluetoothSystem {
     static DeviceListCallback deviceListCallback;
     static IStorage* _storage;
     static uint32_t lastBatUpdate;
+    static uint32_t lastDiagSnapshotMs;
 
     // --- BLE task -> main loop hand-off (see SpscRing.hpp) --------------
     //

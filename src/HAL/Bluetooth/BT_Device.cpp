@@ -1,5 +1,6 @@
 #include <memory>
 #include "BT_Device.hpp"
+#include "BluetoothDiagnostics.hpp"
 
 std::vector<std::shared_ptr<BT_Device>> BT_Device::btDevices;
 BT_Device::DeviceDisconnectedCallback BT_Device::_onUnexpectedDisconnect;
@@ -74,8 +75,9 @@ void BT_Device::disconnectForRemoval() {
 }
 
 void BT_Device::disconnect(uint16_t conn_handle, uint8_t reason) {
-    (void) conn_handle;
-    (void) reason;
+    BluetoothDiagnostics::recordFromBle(
+        BluetoothDiagCode::Disconnected, MAC, static_cast<uint8_t>(bt_type),
+        conn_handle, reason, _disconnected ? 1u : 0u);
     _disconnected = true;
     Bluefruit.disconnect(conn_handle);
 

@@ -2,6 +2,8 @@
 #define DEBUG_GPS 0
 #define DEBUG_INPUTS 0
 #define DEBUG_BLUETOOTH 0
+// Write a bounded Bluetooth event trace to /bt_diag.csv on the SD card.
+#define DEBUG_BT_DIAG 0
 #define DEBUG_I2C 0
 
 #include <Arduino.h>
@@ -47,6 +49,7 @@ const bool ENABLE_INVALIDATE_DEBUG = DEBUG_INVALIDATE;
 const bool ENABLE_GPS_DEBUG = DEBUG_GPS;
 const bool ENABLE_INPUTS_DEBUG = DEBUG_INPUTS;
 const bool ENABLE_BLUETOOTH_DEBUG = DEBUG_BLUETOOTH;
+const bool ENABLE_BT_DIAG = DEBUG_BT_DIAG;
 const bool ENABLE_I2C_DEBUG = DEBUG_I2C;
 
 bool started = false;

@@ -63,6 +63,7 @@ class csc : public BT_Device {
     uint16_t u16_SpeedEvt_Prev = 0, u16_CrankCount_Prev = 0, u16_CrankEvt_Prev = 0;
     uint8_t u8_feature = 0, u8_location = 0;
     uint32_t millis_at_spd_evt = 0, millis_at_cad_evt = 0;
+    uint32_t _lastNotificationMs = 0, _lastDiagNotificationMs = 0;
 
     // Cumulative revolution totals and last-received native event times,
     // maintained for the measurement frame (see HAL/Measurements.hpp).
@@ -70,6 +71,7 @@ class csc : public BT_Device {
     uint16_t u16_SpeedEvt_Last = 0, u16_CrankEvt_Last = 0;
     uint32_t _sourceId = 0;
     bool _hasWheelSample = false, _hasCrankSample = false;
+    bool _hasNotification = false, _hasDiagNotification = false;
     // True until the first packet after construction/discover/reconnect has
     // baselined the Prev counters, so the sensor's whole lifetime count is
     // not injected into the totals.
@@ -117,6 +119,8 @@ class csc : public BT_Device {
     uint16_t lastCrankEvt1024() const { return u16_CrankEvt_Last; }
     uint32_t wheelEvtMillis() const { return millis_at_spd_evt; }
     uint32_t crankEvtMillis() const { return millis_at_cad_evt; }
+    bool hasNotification() const { return _hasNotification; }
+    uint32_t lastNotificationMs() const { return _lastNotificationMs; }
 
     // The speed/cadence-capable device whose most recent event is freshest --
     // the natural "primary" when several CSC sensors are connected. Returns

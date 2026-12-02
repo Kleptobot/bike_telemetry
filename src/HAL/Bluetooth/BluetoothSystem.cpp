@@ -1,4 +1,5 @@
 #include "BluetoothSystem.hpp"
+#include <cstring>
 
 namespace {
 constexpr const char* DEVICES_PATH = "/devices.txt";
@@ -44,6 +45,50 @@ SpscRing<MacAddress, 8> BluetoothSystem::pendingDisconnected;
 MacAddress BluetoothSystem::pendingDiscoveryMACs[7];
 uint8_t BluetoothSystem::pendingDiscoveryCount = 0;
 std::atomic<bool> BluetoothSystem::deviceListDirty{false};
+uint32_t BluetoothSystem::lastDiagSnapshotMs = 0;
+
+namespace {
+bool shouldLogAdvertisement(const MacAddress& mac, uint32_t now) {
+    constexpr uint8_t SLOT_COUNT = 7;
+    constexpr uint32_t LOG_INTERVAL_MS = 5000;
+    static MacAddress addresses[SLOT_COUNT];
+    static uint32_t lastLoggedMs[SLOT_COUNT] = {};
+    static bool used[SLOT_COUNT] = {};
+    static uint8_t nextSlot = 0;
+
+    for (uint8_t i = 0; i < SLOT_COUNT; ++i) {
+        if (used[i] && addresses[i] == mac) {
+            if (now - lastLoggedMs[i] < LOG_INTERVAL_MS) return false;
+            lastLoggedMs[i] = now;
+            return true;
+        }
+    }
+
+    const uint8_t slot = nextSlot;
+    nextSlot = static_cast<uint8_t>((nextSlot + 1) % SLOT_COUNT);
+    addresses[slot] = mac;
+    lastLoggedMs[slot] = now;
+    used[slot] = true;
+    return true;
+}
+
+uint32_t advertisedServiceMask(ble_gap_evt_adv_report_t* report) {
+    uint32_t mask = 0;
+    if (Bluefruit.Scanner.checkReportForUuid(report, GATT_CSC_UUID)) mask |= 1u;
+    if (Bluefruit.Scanner.checkReportForUuid(report, UUID16_SVC_HEART_RATE)) mask |= 2u;
+    if (Bluefruit.Scanner.checkReportForUuid(report, GATT_CPS_UUID)) mask |= 4u;
+    if (Bluefruit.Scanner.checkReportForUuid(report, GATT_BAT_UUID)) mask |= 8u;
+    return mask;
+}
+}
+
+void BluetoothSystem::setMode(E_Type_BT_Mode mode) {
+    if (_mode == mode) return;
+    _mode = mode;
+    BluetoothDiagnostics::recordFromMain(
+        BluetoothDiagCode::Mode, MacAddress(), 0xFF, BLE_CONN_HANDLE_INVALID,
+        static_cast<uint32_t>(mode));
+}
 
 void BluetoothSystem::init(IStorage* storage) {
     {
@@ -51,6 +96,7 @@ void BluetoothSystem::init(IStorage* storage) {
         deviceList.clear();
     }
     _storage = storage;
+    BluetoothDiagnostics::init(storage);
     Bluefruit.begin(0, 10);
     Bluefruit.setName("OBike");
 
@@ -129,7 +175,12 @@ void BluetoothSystem::drainPendingEvents() {
     // while another sensor is still connected.
     if (disconnectedDevice && _mode == E_Type_BT_Mode::connect &&
         !Bluefruit.Scanner.isRunning()) {
-        if (!Bluefruit.Scanner.start(0)) {
+        const bool started = Bluefruit.Scanner.start(0);
+        BluetoothDiagnostics::recordFromMain(
+            BluetoothDiagCode::ScanStart, MacAddress(), 0xFF,
+            BLE_CONN_HANDLE_INVALID, static_cast<uint32_t>(_mode),
+            started ? 1u : 0u);
+        if (!started) {
             Serial.println("Couldn't restart Bluetooth scan after device disconnect");
         }
     }
@@ -145,6 +196,9 @@ void BluetoothSystem::drainPendingEvents() {
 
 void BluetoothSystem::update() {
 
+    const uint32_t now = millis();
+    BluetoothDiagnostics::update(now);
+
     // Apply anything the BLE task queued since the last iteration, before
     // touching deviceList below.
     drainPendingEvents();
@@ -152,27 +206,50 @@ void BluetoothSystem::update() {
     switch (_mode) {
         case E_Type_BT_Mode::connect:
             if (_mode != _mode_prev) {
-                Bluefruit.Scanner.stop();
+                const bool stopped = Bluefruit.Scanner.stop();
+                BluetoothDiagnostics::recordFromMain(
+                    BluetoothDiagCode::ScanStop, MacAddress(), 0xFF,
+                    BLE_CONN_HANDLE_INVALID, stopped ? 1u : 0u);
                 Bluefruit.Scanner.setRxCallback(scan_callback);
-                Bluefruit.Scanner.filterUuid(GATT_CSC_UUID, UUID16_SVC_HEART_RATE, GATT_CPS_UUID, GATT_BAT_UUID);
+                if (ENABLE_BT_DIAG) {
+                    Bluefruit.Scanner.clearFilters();
+                } else {
+                    Bluefruit.Scanner.filterUuid(
+                        GATT_CSC_UUID, UUID16_SVC_HEART_RATE,
+                        GATT_CPS_UUID, GATT_BAT_UUID);
+                }
                 Bluefruit.Scanner.useActiveScan(true);
-                Bluefruit.Scanner.start(0); // // 0 = Don't stop scanning after n seconds
+                const bool started = Bluefruit.Scanner.start(0);
+                BluetoothDiagnostics::recordFromMain(
+                    BluetoothDiagCode::ScanStart, MacAddress(), 0xFF,
+                    BLE_CONN_HANDLE_INVALID, static_cast<uint32_t>(_mode),
+                    started ? 1u : 0u);
             }
             break;
 
         case E_Type_BT_Mode::scan:
             if (_mode != _mode_prev) {
-                Bluefruit.Scanner.stop();
+                const bool stopped = Bluefruit.Scanner.stop();
+                BluetoothDiagnostics::recordFromMain(
+                    BluetoothDiagCode::ScanStop, MacAddress(), 0xFF,
+                    BLE_CONN_HANDLE_INVALID, stopped ? 1u : 0u);
                 Bluefruit.Scanner.setRxCallback(scan_discovery);
                 Bluefruit.Scanner.filterUuid(GATT_CSC_UUID, UUID16_SVC_HEART_RATE, GATT_CPS_UUID);
                 Bluefruit.Scanner.useActiveScan(true);
-                Bluefruit.Scanner.start(0);  // // 0 = Don't stop scanning after n seconds
+                const bool started = Bluefruit.Scanner.start(0);
+                BluetoothDiagnostics::recordFromMain(
+                    BluetoothDiagCode::ScanStart, MacAddress(), 0xFF,
+                    BLE_CONN_HANDLE_INVALID, static_cast<uint32_t>(_mode),
+                    started ? 1u : 0u);
             }
             break;
 
         case E_Type_BT_Mode::idle:
             if (_mode != _mode_prev) {
-                Bluefruit.Scanner.stop();
+                const bool stopped = Bluefruit.Scanner.stop();
+                BluetoothDiagnostics::recordFromMain(
+                    BluetoothDiagCode::ScanStop, MacAddress(), 0xFF,
+                    BLE_CONN_HANDLE_INVALID, stopped ? 1u : 0u);
             }
             break;
 
@@ -183,7 +260,6 @@ void BluetoothSystem::update() {
             break;
     }
     _mode_prev = _mode;
-    uint32_t now = millis();
     for (auto it = deviceList.begin(); it != deviceList.end(); it++ ) {
         (*it).connected = BT_Device::deviceWithMacDiscovered((*it).MAC);
         if ((*it).connected) {
@@ -191,6 +267,44 @@ void BluetoothSystem::update() {
             if (!dev) continue;   // discovered but no longer in btDevices
             (*it).batt = dev->readBatt();
             dev->update(now);
+        }
+    }
+
+    if (ENABLE_BT_DIAG && now - lastDiagSnapshotMs >= 5000) {
+        lastDiagSnapshotMs = now;
+        BluetoothDiagnostics::recordFromMain(
+            BluetoothDiagCode::SystemState, MacAddress(), 0xFF,
+            BLE_CONN_HANDLE_INVALID, static_cast<uint32_t>(_mode),
+            Bluefruit.Scanner.isRunning() ? 1u : 0u,
+            all_devices_discovered() ? 1u : 0u);
+
+        for (const BluetoothDevice& entry : deviceList) {
+            const auto dev = BT_Device::getDeviceWithMAC(entry.MAC);
+            const bool discovered = dev && dev->discovered();
+            uint32_t notificationAge = 0xFFFFFFFFu;
+            if (dev && dev->getType() == E_Type_BT_Device::bt_csc) {
+                const auto* cscDev = static_cast<const csc*>(dev.get());
+                if (cscDev->hasNotification()) {
+                    notificationAge = now - cscDev->lastNotificationMs();
+                }
+            }
+            BluetoothDiagnostics::recordFromMain(
+                BluetoothDiagCode::DeviceState, entry.MAC,
+                static_cast<uint8_t>(entry.type),
+                dev ? dev->getConnHandle() : BLE_CONN_HANDLE_INVALID,
+                entry.connected ? 1u : 0u, discovered ? 1u : 0u,
+                notificationAge);
+
+            if (dev && dev->getType() == E_Type_BT_Device::bt_csc) {
+                const auto* cscDev = static_cast<const csc*>(dev.get());
+                BluetoothDiagnostics::recordFromMain(
+                    BluetoothDiagCode::CrankState, entry.MAC,
+                    static_cast<uint8_t>(entry.type),
+                    dev->getConnHandle(),
+                    cscDev->hasCrankSample() ? 1u : 0u,
+                    cscDev->crankRevTotal(),
+                    cscDev->lastCrankEvt1024());
+            }
         }
     }
 
@@ -203,6 +317,10 @@ void BluetoothSystem::update() {
 }
 void BluetoothSystem::connect_callback(uint16_t conn_handle) {
     const auto device = BT_Device::getDeviceWithMAC(toConnectMAC);
+    BluetoothDiagnostics::recordFromBle(
+        BluetoothDiagCode::Connected, toConnectMAC,
+        device ? static_cast<uint8_t>(device->getType()) : 0xFF,
+        conn_handle);
     if (device) {
         if(!device->discovered()) {
             Serial.println("Not discovered");
@@ -214,24 +332,60 @@ void BluetoothSystem::connect_callback(uint16_t conn_handle) {
     }
     if (!BT_Device::all_devices_discovered()) {
         Serial.println("More to discover");
-        Bluefruit.Scanner.start(0);
+        const bool started = Bluefruit.Scanner.start(0);
+        BluetoothDiagnostics::recordFromBle(
+            BluetoothDiagCode::ScanStart, toConnectMAC,
+            device ? static_cast<uint8_t>(device->getType()) : 0xFF,
+            conn_handle, 0, started ? 1u : 0u);
     }
 }
 void BluetoothSystem::scan_callback(ble_gap_evt_adv_report_t* report) {
-    Serial.println("Found Device:");
-    Serial.print("MAC: ");
-    Serial.printBufferReverse(report->peer_addr.addr, 6, ':');
-    Serial.print("\n");
-    // Since we configure the scanner with filterUuid()
-    // Scan callback only invoked for device with csc service advertised
-    // Connect to device with csc service in advertising
-
     const auto device = BT_Device::getDeviceWithMAC(report->peer_addr.addr);
+    const MacAddress mac(report->peer_addr.addr);
+    const uint32_t serviceMask = ENABLE_BT_DIAG
+        ? advertisedServiceMask(report) : 0;
+    if (!ENABLE_BT_DIAG || device) {
+        Serial.println("Found Device:");
+        Serial.print("MAC: ");
+        Serial.printBufferReverse(report->peer_addr.addr, 6, ':');
+        Serial.print("\n");
+    }
     if (device) {
         Serial.println("Match!");
+        if (ENABLE_BT_DIAG && shouldLogAdvertisement(mac, millis())) {
+            BluetoothDiagnostics::recordFromBle(
+                BluetoothDiagCode::Advertisement, mac,
+                static_cast<uint8_t>(device->getType()),
+                BLE_CONN_HANDLE_INVALID,
+                static_cast<uint8_t>(report->rssi),
+                serviceMask);
+        }
         toConnectMAC = report->peer_addr.addr;
-        Bluefruit.Central.connect(report);
+        const bool accepted = Bluefruit.Central.connect(report);
+        BluetoothDiagnostics::recordFromBle(
+            BluetoothDiagCode::ConnectAttempt, mac,
+            static_cast<uint8_t>(device->getType()),
+            BLE_CONN_HANDLE_INVALID, accepted ? 1u : 0u,
+            serviceMask);
+        if (!accepted) Bluefruit.Scanner.resume();
     }else{
+        if (ENABLE_BT_DIAG) {
+            char advName[24] = {0};
+            const uint8_t nameLength = Bluefruit.Scanner.parseReportByType(
+                report, BLE_GAP_AD_TYPE_COMPLETE_LOCAL_NAME,
+                reinterpret_cast<uint8_t*>(advName), sizeof(advName) - 1);
+            const bool cycplusName = nameLength >= 7 &&
+                                     std::strncmp(advName, "CYCPLUS", 7) == 0;
+            if ((serviceMask & 1u) != 0 || cycplusName) {
+                if (shouldLogAdvertisement(mac, millis())) {
+                    BluetoothDiagnostics::recordFromBle(
+                        BluetoothDiagCode::Advertisement, mac, 0xFF,
+                        BLE_CONN_HANDLE_INVALID,
+                        static_cast<uint8_t>(report->rssi), serviceMask,
+                        cycplusName ? 1u : 0u);
+                }
+            }
+        }
         Bluefruit.Scanner.resume();
     }
 }

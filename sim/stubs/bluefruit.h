@@ -28,6 +28,7 @@ typedef struct {
 
 typedef struct {
     sim_gap_addr_t peer_addr;
+    int8_t rssi;
     // Advertised 16-bit service UUIDs, used by checkReportForUuid.
     uint16_t uuids[4];
     uint8_t  uuidCount;
@@ -107,7 +108,7 @@ class BluefruitCentral {
 public:
     void setConnectCallback(connect_cb_t cb) { onConnect = cb; }
     void setDisconnectCallback(disconnect_cb_t cb) { onDisconnect = cb; }
-    void connect(ble_gap_evt_adv_report_t* report);
+    bool connect(ble_gap_evt_adv_report_t* report);
 
     connect_cb_t onConnect = nullptr;
     disconnect_cb_t onDisconnect = nullptr;
@@ -116,7 +117,7 @@ public:
 class BluefruitScanner {
 public:
     bool start(uint16_t = 0) { _running = true; return true; }
-    void stop() { _running = false; }
+    bool stop() { _running = false; return true; }
     void resume() { _running = true; }
     void restartOnDisconnect(bool) {}
     void setInterval(uint16_t, uint16_t) {}
@@ -125,6 +126,7 @@ public:
     void filterUuid(uint16_t a = 0, uint16_t b = 0, uint16_t c = 0, uint16_t d = 0) {
         _filter[0] = a; _filter[1] = b; _filter[2] = c; _filter[3] = d;
     }
+    void clearFilters() { filterUuid(); }
     bool checkReportForUuid(ble_gap_evt_adv_report_t* r, uint16_t uuid) {
         for (uint8_t i = 0; i < r->uuidCount; i++) if (r->uuids[i] == uuid) return true;
         return false;

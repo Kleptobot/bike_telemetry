@@ -263,11 +263,18 @@ void App::update() {
             break;
 
         case AppState::LOGGING:
-            HAL::inst().bluetooth().setMode(E_Type_BT_Mode::idle);
+            if (!HAL::inst().bluetooth().all_devices_discovered())
+                HAL::inst().bluetooth().setMode(E_Type_BT_Mode::connect);
+            else
+                HAL::inst().bluetooth().setMode(E_Type_BT_Mode::idle);
             if (!_ride.update(rideState, state_prev)) state = AppState::IDLE;
             break;
         
         case AppState::PAUSED:
+            if (!HAL::inst().bluetooth().all_devices_discovered())
+                HAL::inst().bluetooth().setMode(E_Type_BT_Mode::connect);
+            else
+                HAL::inst().bluetooth().setMode(E_Type_BT_Mode::idle);
             _ride.update(rideState, state_prev);
             break;
         

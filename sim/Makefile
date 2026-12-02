@@ -88,6 +88,7 @@ FW_SRCS := \
   $(ROOT)/src/HAL/SDCard.cpp \
   $(ROOT)/src/HAL/button.cpp \
   $(ROOT)/src/HAL/Bluetooth/BluetoothSystem.cpp \
+  $(ROOT)/src/HAL/Bluetooth/BluetoothDiagnostics.cpp \
   $(ROOT)/src/HAL/Bluetooth/BT_Device.cpp \
   $(ROOT)/src/HAL/Bluetooth/csc.cpp \
   $(ROOT)/src/HAL/Bluetooth/cps.cpp \

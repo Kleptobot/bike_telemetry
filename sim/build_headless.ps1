@@ -46,6 +46,7 @@ $fw = @(
     "$root\src\HAL\SDCard.cpp",
     "$root\src\HAL\button.cpp",
     "$root\src\HAL\Bluetooth\BluetoothSystem.cpp",
+    "$root\src\HAL\Bluetooth\BluetoothDiagnostics.cpp",
     "$root\src\HAL\Bluetooth\BT_Device.cpp",
     "$root\src\HAL\Bluetooth\csc.cpp",
     "$root\src\HAL\Bluetooth\cps.cpp",
