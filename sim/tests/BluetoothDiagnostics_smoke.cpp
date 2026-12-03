@@ -75,6 +75,11 @@ int main() {
     BluetoothDiagnostics::recordFromMain(
         BluetoothDiagCode::SystemState, MacAddress(), 0xFF, 0xFFFF,
         4, 1, 0);
+    BluetoothDiagnostics::recordFromBle(
+        BluetoothDiagCode::RetryScheduled, sensor, 0, 7, 2, 4000, 0);
+    BluetoothDiagnostics::recordFromBle(
+        BluetoothDiagCode::SetupReady, sensor, 0, 7);
+    BluetoothDiagnostics::update(millis());
     BluetoothDiagnostics::close();
 
     std::ifstream file("build\\bt_diag.csv");
@@ -89,6 +94,10 @@ int main() {
         output.find("QUEUE_DROPS,,,65535,9,0,0") == std::string::npos ||
         output.find("SYSTEM_STATE,,,65535,2,1,0") == std::string::npos ||
         output.find("SYSTEM_STATE,,,65535,4,1,0") == std::string::npos ||
+        output.find("RETRY_SCHEDULED,CSC,04:05:06,7,2,4000,0") ==
+            std::string::npos ||
+        output.find("SETUP_READY,CSC,04:05:06,7,0,0,0") ==
+            std::string::npos ||
         output.find("MODE,,,65535,3,0,0") != std::string::npos ||
         output.find("CSC_MALFORMED,CSC,04:05:06,7,0,0,1") !=
             std::string::npos) {

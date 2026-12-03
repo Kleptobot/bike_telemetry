@@ -7,6 +7,7 @@
 #include <bluefruit.h>
 #include <functional>
 #include <algorithm> 
+#include <atomic>
 
 #include "HAL/BluetoothInterface.hpp"
 #include "MAC.hpp"
@@ -57,10 +58,23 @@ class BT_Device {
     E_Type_BT_Device bt_type = E_Type_BT_Device::bt_csc;
     static std::vector<std::shared_ptr<BT_Device>> btDevices;
     bool _disconnected = false;
+    enum class ConnectionPhase : uint8_t {
+        Disconnected,
+        Connecting,
+        Discovering,
+        Ready
+    };
+    std::atomic<ConnectionPhase> _connectionPhase{ConnectionPhase::Disconnected};
+    std::atomic<bool> _retryScheduled{false};
+    std::atomic<uint8_t> _retryCount{0};
+    std::atomic<uint32_t> _retryAtMs{0};
+    std::atomic<uint32_t> _connectAttemptAtMs{0};
+    std::atomic<uint32_t> _readyAtMs{0};
 
     BT_Device(){};
     virtual void removeFromLocalList() {};
     void disconnectForRemoval();
+    uint32_t scheduleReconnect(uint32_t nowMs);
 
   public:
     virtual ~BT_Device() {};
@@ -90,10 +104,27 @@ class BT_Device {
     E_Type_BT_Device getType() const {return bt_type;}
     bool begun() const {return _begun;}
     bool disconnected() const {return _disconnected;}
+    bool ready() const {
+        return _connectionPhase.load(std::memory_order_relaxed) ==
+               ConnectionPhase::Ready;
+    }
     uint8_t readBatt() const {return u8_Batt;}
     uint16_t getConnHandle(){return _conn_handle;};
-    
-    virtual void discover(uint16_t conn_handle) {};
+
+    bool canStartConnection(uint32_t nowMs) const;
+    bool startConnectionAttempt(uint32_t nowMs);
+    bool connectionAttemptInProgress() const;
+    bool acceptConnection(uint16_t connHandle);
+    uint32_t connectionRequestFailed(uint32_t nowMs);
+    uint32_t connectionSetupFailed(uint32_t nowMs);
+    uint32_t expireConnectionAttempt(uint32_t nowMs);
+    uint8_t retryCount() const {
+        return _retryCount.load(std::memory_order_relaxed);
+    }
+    void markReady(uint32_t nowMs);
+    void updateConnectionHealth(uint32_t nowMs);
+
+    virtual bool discover(uint16_t conn_handle) { return false; };
     virtual bool discovered() { return false; };
 
     virtual void disconnect(uint8_t reason);

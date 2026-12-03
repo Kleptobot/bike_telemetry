@@ -34,13 +34,13 @@ void cps::begin() {
 };
 
 
-void cps::discover(uint16_t conn_handle) {
+bool cps::discover(uint16_t conn_handle) {
   if (cps_serv.discover(conn_handle))
   {
     _conn_handle = conn_handle;
     Serial.println("Found CPS");
     
-    if (!cps_meas.discover()) return;
+    if (!cps_meas.discover()) return false;
     if (cps_feat.discover()) {
       u16_feature = cps_feat.read16();
       Serial.print("CPS Features: "); Serial.println(u16_feature, HEX);
@@ -49,16 +49,20 @@ void cps::discover(uint16_t conn_handle) {
       u8_location = cps_loc.read8();
       Serial.print("Sensor Location: "); Serial.println(u8_location);
     }
-    if (cps_meas.enableNotify()) {
-      Serial.println("Ready to receive CPS Measurement value");
+    if (!cps_meas.enableNotify()) {
+      Serial.println("Couldn't enable notify for CPS Measurement");
+      return false;
     }
+    Serial.println("Ready to receive CPS Measurement value");
     if (bat_serv.discover(conn_handle) && bat_meas.discover()) {
       u8_Batt = bat_meas.read8();
       bat_meas.enableNotify();
     }
+    return true;
   }
   else {
-    Bluefruit.disconnect(conn_handle);
+    Serial.println("CPS service not found");
+    return false;
   }
 }
 

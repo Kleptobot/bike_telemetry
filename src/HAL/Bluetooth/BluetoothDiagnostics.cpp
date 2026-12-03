@@ -59,6 +59,8 @@ const char* eventName(BluetoothDiagCode code) {
         case BluetoothDiagCode::CscNotifyEnable: return "CSC_NOTIFY_ENABLE";
         case BluetoothDiagCode::CscNotification: return "CSC_NOTIFICATION";
         case BluetoothDiagCode::CscMalformed: return "CSC_MALFORMED";
+        case BluetoothDiagCode::SetupReady: return "SETUP_READY";
+        case BluetoothDiagCode::RetryScheduled: return "RETRY_SCHEDULED";
         case BluetoothDiagCode::SystemState: return "SYSTEM_STATE";
         case BluetoothDiagCode::DeviceState: return "DEVICE_STATE";
         case BluetoothDiagCode::CrankState: return "CRANK_STATE";

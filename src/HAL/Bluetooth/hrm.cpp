@@ -58,19 +58,16 @@ bool hrm::discovered() {
   return hrm_meas.discovered();
 }
 
-void hrm::discover(uint16_t conn_handle) {
+bool hrm::discover(uint16_t conn_handle) {
   Serial.println("Connected");
   Serial.print("Discovering HRM Service ... ");
 
-  // If HRM is not found, disconnect and return
+  // Fail setup so the Bluetooth manager can disconnect and retry this peer.
   if ( !hrm_serv.discover(conn_handle) )
   {
     Serial.println("Found NONE");
 
-    // disconnect since we couldn't find HRM service
-    Bluefruit.disconnect(conn_handle);
-
-    return;
+    return false;
   }
 
   _conn_handle = conn_handle;
@@ -81,11 +78,10 @@ void hrm::discover(uint16_t conn_handle) {
   Serial.print("Discovering Measurement characteristic ... ");
   if ( !hrm_meas.discover() )
   {
-    // Measurement chr is mandatory, if it is not found (valid), then disconnect
+    // Measurement is mandatory; the Bluetooth manager handles retry cleanup.
     Serial.println("not found !!!");  
     Serial.println("Measurement characteristic is mandatory but not found");
-    Bluefruit.disconnect(conn_handle);
-    return;
+    return false;
   }
   Serial.println("Found it");
 
@@ -124,6 +120,7 @@ void hrm::discover(uint16_t conn_handle) {
   }else
   {
     Serial.println("Couldn't enable notify for HRM Measurement. Increase DEBUG LEVEL for troubleshooting");
+    return false;
   }
   if(bat_serv.discover(conn_handle))
   {
@@ -145,6 +142,7 @@ void hrm::discover(uint16_t conn_handle) {
     }
   }
   f32_bpm=0;
+  return true;
 }
 
 data_record hrm::getHRM() {

@@ -95,7 +95,6 @@ class BluetoothSystem {
     private:
     static std::vector<BluetoothDevice> deviceList;
     static E_Type_BT_Mode _mode, _mode_prev;
-    static MacAddress toConnectMAC;
     static DeviceListCallback deviceListCallback;
     static IStorage* _storage;
     static uint32_t lastBatUpdate;

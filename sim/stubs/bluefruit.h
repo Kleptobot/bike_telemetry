@@ -25,6 +25,7 @@
 typedef struct {
     uint8_t addr[6];
 } sim_gap_addr_t;
+typedef sim_gap_addr_t ble_gap_addr_t;
 
 typedef struct {
     sim_gap_addr_t peer_addr;
@@ -38,31 +39,67 @@ typedef struct {
 class BLEClientCharacteristic;
 typedef void (*notify_cb_t)(BLEClientCharacteristic* chr, uint8_t* data, uint16_t len);
 
+bool simGattDiscoveryAllowed(uint16_t uuid);
+bool simGattNotifyAllowed(uint16_t uuid);
+void simDisconnectGatt(uint16_t connHandle);
+void simSetGattDiscoveryAllowed(uint16_t uuid, bool allowed);
+void simSetGattNotifyAllowed(uint16_t uuid, bool allowed);
+
 class BLEClientService {
 public:
     explicit BLEClientService(uint16_t uuid) : _uuid(uuid) {}
-    bool begin() { return true; }
-    bool discover(uint16_t conn_handle) { _conn = conn_handle; return _discoverable; }
+    bool begin() {
+        lastService() = this;
+        all().push_back(this);
+        return true;
+    }
+    bool discover(uint16_t conn_handle) {
+        if (!simGattDiscoveryAllowed(_uuid)) return false;
+        _conn = conn_handle;
+        return true;
+    }
     uint16_t connHandle() const { return _conn; }
     uint16_t uuid() const { return _uuid; }
-
-    // Simulator hook: decides whether a service "exists" on the peer.
-    void simSetDiscoverable(bool v) { _discoverable = v; }
+    void simDisconnect(uint16_t connHandle) {
+        if (_conn == connHandle) _conn = BLE_CONN_HANDLE_INVALID;
+    }
+    static std::vector<BLEClientService*>& all() {
+        static std::vector<BLEClientService*> services;
+        return services;
+    }
+    static BLEClientService*& lastService() {
+        static BLEClientService* service = nullptr;
+        return service;
+    }
 
 private:
     uint16_t _uuid;
     uint16_t _conn = BLE_CONN_HANDLE_INVALID;
-    bool _discoverable = true;
 };
 
 class BLEClientCharacteristic {
 public:
     explicit BLEClientCharacteristic(uint16_t uuid) : _uuid(uuid) { all().push_back(this); }
 
-    bool begin() { return true; }
-    bool discover() { _discovered = true; return true; }
+    bool begin() {
+        _service = BLEClientService::lastService();
+        return _service != nullptr;
+    }
+    bool discover() {
+        if (!_service || !simGattDiscoveryAllowed(_uuid) ||
+            _service->connHandle() == BLE_CONN_HANDLE_INVALID) {
+            return false;
+        }
+        _conn = _service->connHandle();
+        _discovered = true;
+        return true;
+    }
     bool discovered() const { return _discovered; }
-    bool enableNotify() { _notifyEnabled = true; return true; }
+    bool enableNotify() {
+        if (!_discovered || !simGattNotifyAllowed(_uuid)) return false;
+        _notifyEnabled = true;
+        return true;
+    }
     void setNotifyCallback(notify_cb_t cb) { _cb = cb; }
     uint16_t connHandle() const { return _conn; }
     uint16_t uuid() const { return _uuid; }
@@ -72,6 +109,13 @@ public:
 
     // --- simulator hooks -------------------------------------------------
     void simSetConnHandle(uint16_t h) { _conn = h; }
+    void simDisconnect(uint16_t connHandle) {
+        if (_conn == connHandle) {
+            _conn = BLE_CONN_HANDLE_INVALID;
+            _discovered = false;
+            _notifyEnabled = false;
+        }
+    }
     void simSetRead8(uint8_t v)  { _r8 = v; }
     void simSetRead16(uint16_t v) { _r16 = v; }
 
@@ -93,11 +137,25 @@ public:
 private:
     uint16_t _uuid;
     uint16_t _conn = BLE_CONN_HANDLE_INVALID;
+    BLEClientService* _service = nullptr;
     bool _discovered = false;
     bool _notifyEnabled = false;
     notify_cb_t _cb = nullptr;
     uint8_t  _r8 = 0;
     uint16_t _r16 = 0;
+};
+
+class BLEConnection {
+public:
+    BLEConnection(uint16_t handle, const ble_gap_addr_t& peerAddress)
+        : _handle(handle), _peerAddress(peerAddress) {}
+
+    uint16_t handle() const { return _handle; }
+    ble_gap_addr_t getPeerAddr() const { return _peerAddress; }
+
+private:
+    uint16_t _handle;
+    ble_gap_addr_t _peerAddress;
 };
 
 typedef void (*connect_cb_t)(uint16_t conn_handle);
@@ -110,6 +168,9 @@ public:
     void setDisconnectCallback(disconnect_cb_t cb) { onDisconnect = cb; }
     bool connect(ble_gap_evt_adv_report_t* report);
 
+    uint32_t connectCalls = 0;
+    bool connectAccepted = true;
+    bool invokeConnectCallback = true;
     connect_cb_t onConnect = nullptr;
     disconnect_cb_t onDisconnect = nullptr;
 };
@@ -157,6 +218,9 @@ public:
     void setName(const char*) {}
     void setConnLedInterval(uint32_t) {}
     void disconnect(uint16_t conn_handle);
+    BLEConnection* Connection(uint16_t connHandle);
+    void simRegisterConnection(uint16_t connHandle,
+                               const ble_gap_addr_t& peerAddress);
 
     BluefruitCentral Central;
     BluefruitScanner Scanner;

@@ -22,6 +22,8 @@ enum class BluetoothDiagCode : uint8_t {
     CscNotifyEnable,
     CscNotification,
     CscMalformed,
+    SetupReady,
+    RetryScheduled,
     SystemState,
     DeviceState,
     CrankState,
