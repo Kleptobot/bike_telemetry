@@ -1,5 +1,4 @@
 #pragma once
-#include <memory>
 #include <variant>
 #include "ui/Screens/UIScreen.hpp"
 #include "ui/Screens/LogViewer.hpp"
@@ -7,9 +6,13 @@
 #include "ui/Widgets/SelectableText.hpp"
 #include "ui/Widgets/InputHints.hpp"
 #include "Loggers/LogParser.hpp"
+#include "Loggers/FitLogParser.hpp"
 #include "Loggers/CsvLogParser.hpp"
 #include "Loggers/TcxLogParser.hpp"
 #include "HAL/HAL.hpp"
+
+static_assert(sizeof(FitLogParser) <= sizeof(CsvLogParser),
+              "FIT parser must fit in the shared summary parser slot");
 
 // Summary of one saved ride, read and parsed from the log the user picked on
 // LogListScreen (handed over via logViewerSelect/logViewerSelected). Parsing
@@ -87,9 +90,8 @@ private:
     SelectableTextIconWidget backWidget;
     SelectableTextIconWidget deleteWidget;
     InputHintsWidget hints{5, 298, 2};
-    // CSV and TCX are mutually exclusive and share one preallocated slot.
-    std::variant<CsvLogParser, TcxLogParser> _csvTcxParser;
-    std::unique_ptr<LogParser> _fitParser;
+    // Log formats are mutually exclusive and share one preallocated slot.
+    std::variant<CsvLogParser, TcxLogParser, FitLogParser> _parserStorage;
     LogParser* _parser = nullptr;
     bool _parsing = false;
     bool _ok      = false;

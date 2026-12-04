@@ -149,19 +149,20 @@ bool FitLogParser::_readDefinition(uint8_t localType,
         definition.fields[i] = {field[0], field[1], field[2]};
     }
 
+    uint16_t developerDataSize = 0;
     if (hasDeveloperFields) {
         uint8_t developerCount;
         if (!_readDataByte(developerCount) ||
             developerCount > kMaxDeveloperFields) return false;
-        definition.developerFieldCount = developerCount;
         for (uint8_t i = 0; i < developerCount; ++i) {
             uint8_t field[3];
             if (!_readDataExact(field, sizeof(field))) return false;
-            definition.developerFieldSizes[i] = field[1];
+            developerDataSize += field[1];
         }
     }
 
     definition.valid = true;
+    definition.developerDataSize = developerDataSize;
     _definitions[localType] = definition;
     return true;
 }
@@ -301,9 +302,8 @@ bool FitLogParser::_readDataMessage(uint8_t localType,
         }
     }
 
-    for (uint8_t i = 0; i < definition.developerFieldCount; ++i) {
-        if (!_skipData(definition.developerFieldSizes[i])) return false;
-    }
+    if (definition.developerDataSize > 0 &&
+        !_skipData(definition.developerDataSize)) return false;
 
     if (compressedTimestamp) {
         uint32_t timestamp = (_lastTimestamp & ~0x1FUL) | timestampOffset;
