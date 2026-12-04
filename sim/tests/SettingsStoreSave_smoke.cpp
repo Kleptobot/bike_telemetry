@@ -6,6 +6,7 @@
 #include "App/SettingsStore.hpp"
 #include "SdFat.h"
 
+#include <ArduinoJson.h>
 #include <cstdio>
 #include <string>
 
@@ -145,9 +146,14 @@ int main() {
     }
     model.layout().update(layout);
     store.saveLayout();
-    if (!storage.exists("/layout.txt") ||
-        !readFile(storage, "/layout.txt").size()) {
-        std::printf("FAIL: layout settings were not saved\n");
+    const std::string layoutFile = readFile(storage, "/layout.txt");
+    JsonDocument layoutDocument;
+    if (layoutFile.empty() ||
+        deserializeJson(layoutDocument, layoutFile.c_str()) ||
+        layoutDocument["displays"].size() != layout.displays.size() ||
+        layoutDocument["rows"] != LAYOUT_MAX_ROWS ||
+        layoutDocument["cols"] != LAYOUT_MAX_COLS) {
+        std::printf("FAIL: complete layout settings were not saved\n");
         return 1;
     }
 

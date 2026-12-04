@@ -623,31 +623,6 @@ void BluetoothSystem::saveDevices() {
     }
     if (!recoverDevicesFile(*_storage, true)) return;
 
-    JsonDocument doc;
-    JsonArray devices = doc["devices"].to<JsonArray>();
-    uint16_t j = 0;
-
-    for (uint16_t i = 0; i < deviceList.size(); i++) {
-        if (deviceList[i].saved) {
-            devices[j]["name"] = deviceList[i].name;
-            devices[j]["type"] = deviceList[i].type;
-            JsonArray device_MAC = devices[j]["MAC"].to<JsonArray>();
-            ;
-            device_MAC.add(deviceList[i].MAC[0]);
-            device_MAC.add(deviceList[i].MAC[1]);
-            device_MAC.add(deviceList[i].MAC[2]);
-            device_MAC.add(deviceList[i].MAC[3]);
-            device_MAC.add(deviceList[i].MAC[4]);
-            device_MAC.add(deviceList[i].MAC[5]);
-            j++;
-        }
-    }
-
-    if (doc.overflowed()) {
-        Serial.println("[BluetoothSystem] not enough memory to serialize devices");
-        return;
-    }
-
     File32 dataFile = _storage->openFile(DEVICES_TEMP_PATH, FILE_WRITE);
     if (!dataFile) {
         Serial.println("[BluetoothSystem] failed to open temporary devices file");
@@ -655,8 +630,43 @@ void BluetoothSystem::saveDevices() {
         return;
     }
 
-    const size_t expected = measureJson(doc);
-    const size_t written = serializeJson(doc, dataFile);
+    size_t expected = 0;
+    size_t written = 0;
+    const auto writeText = [&](const char* text) {
+        const size_t length = strlen(text);
+        expected += length;
+        written += dataFile.print(text);
+    };
+    writeText("{\"devices\":[");
+
+    bool firstDevice = true;
+    JsonDocument deviceDoc;
+    for (const auto& device : deviceList) {
+        if (!device.saved) continue;
+
+        deviceDoc.clear();
+        JsonObject savedDevice = deviceDoc.to<JsonObject>();
+        savedDevice["name"] = device.name;
+        savedDevice["type"] = device.type;
+        JsonArray mac = savedDevice["MAC"].to<JsonArray>();
+        for (uint8_t octet : device.MAC.bytes) {
+            mac.add(octet);
+        }
+
+        if (deviceDoc.overflowed()) {
+            Serial.println("[BluetoothSystem] not enough memory to serialize device");
+            dataFile.close();
+            removeDevicesTemp(*_storage);
+            return;
+        }
+
+        if (!firstDevice) writeText(",");
+        firstDevice = false;
+        expected += measureJson(deviceDoc);
+        written += serializeJson(deviceDoc, dataFile);
+    }
+
+    writeText("]}");
     const bool synced = dataFile.sync();
     const bool writeError = dataFile.getWriteError();
     const bool closed = dataFile.close();

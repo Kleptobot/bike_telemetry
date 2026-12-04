@@ -60,9 +60,18 @@ static std::string readFile(HostStorage& storage, const char* path) {
     return contents;
 }
 
+static constexpr size_t DEVICE_COUNT = 48;
+
 static bool writeFixture(const char* path) {
     std::ofstream file(simSdHostPath(path), std::ios::trunc);
-    file << "{\"devices\":[{\"name\":\"Cadence\",\"type\":0,\"MAC\":[1,2,3,4,5,6]}]}";
+    file << "{\"devices\":[";
+    for (size_t i = 0; i < DEVICE_COUNT; ++i) {
+        if (i > 0) file << ",";
+        file << "{\"name\":\"Cadence " << i
+             << "\",\"type\":0,\"MAC\":[" << (i & 0xFF)
+             << "," << ((i >> 8) & 0xFF) << ",3,4,5,6]}";
+    }
+    file << "]}";
     return file.good();
 }
 
@@ -84,7 +93,7 @@ int main() {
     BluetoothSystem::init(&storage);
     BluetoothSystem::loadDevices();
     const std::string original = readFile(storage, path);
-    if (original.empty() || BluetoothSystem::devices().size() != 1) {
+    if (original.empty() || BluetoothSystem::devices().size() != DEVICE_COUNT) {
         std::printf("FAIL: initial paired-device file did not load\n");
         return 1;
     }
@@ -101,8 +110,9 @@ int main() {
     const std::string saved = readFile(storage, path);
     JsonDocument document;
     if (saved.empty() || deserializeJson(document, saved.c_str()) ||
-        document["devices"].size() != 1 ||
-        document["devices"][0]["name"] != "Cadence" ||
+        document["devices"].size() != DEVICE_COUNT ||
+        document["devices"][0]["name"] != "Cadence 0" ||
+        document["devices"][DEVICE_COUNT - 1]["name"] != "Cadence 47" ||
         storage.exists(tempPath) || storage.exists(backupPath)) {
         std::printf("FAIL: successful save did not install a complete devices file\n");
         return 1;

@@ -9,7 +9,9 @@ public:
     GridOverlayWidget(int y, int rows=2, int cols=2)
         : Widget(0, y, 240, 240),
         _rows(rows),
-        _cols(cols) {}
+        _cols(cols) {
+        update();
+    }
 
     void render() override {
         if (!visible) {
@@ -51,11 +53,19 @@ public:
     }
 
     void setRows(int rows) { 
-        if (_rows != rows) { invalidate(); _rows = rows; }
+        if (_rows != rows) {
+            invalidate();
+            _rows = rows;
+            update();
+        }
     }
 
     void setCols(int cols) {
-        if (_cols != cols) { invalidate(); _cols = cols; }
+        if (_cols != cols) {
+            invalidate();
+            _cols = cols;
+            update();
+        }
     }
 
     const int& colPitch() { return _colPitch; }

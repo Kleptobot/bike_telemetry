@@ -141,6 +141,10 @@ namespace Disp {
         canvas.getTextBounds(text, x, y, x1, y1, w, h);
     }
 
+    void getTextBounds(const char* text, int16_t x, int16_t y, int16_t* x1, int16_t* y1, uint16_t* w, uint16_t* h) {
+        canvas.getTextBounds(text, x, y, x1, y1, w, h);
+    }
+
     void drawBitmap(int16_t x, int16_t y, const uint8_t* bitmap, int16_t w, int16_t h, uint16_t color) {
         canvas.drawBitmap(x,y,bitmap,w,h,color);
     }
