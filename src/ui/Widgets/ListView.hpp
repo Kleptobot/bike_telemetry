@@ -32,6 +32,7 @@ public:
         _widgets.clear();
         _selectedIndex = 0;
         _scrollOffset = 0;
+        totalHeight = 0;
     }
 
     void handleInput(const physIO& input) {
