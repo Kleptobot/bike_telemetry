@@ -100,7 +100,6 @@ FW_SRCS := \
   $(ROOT)/src/Loggers/TcxLogParser.cpp \
   $(ROOT)/src/Loggers/CSVLogger.cpp \
   $(ROOT)/src/Loggers/CsvLogParser.cpp \
-  $(ROOT)/src/Map/TileLoader.cpp \
   $(ROOT)/src/ui/UIManager.cpp \
   $(ROOT)/src/ui/Screens/BikeStatsScreen.cpp \
   $(ROOT)/src/ui/Screens/BiometricsScreen.cpp \
@@ -111,7 +110,6 @@ FW_SRCS := \
   $(ROOT)/src/ui/Screens/TimeEditScreen.cpp \
   $(ROOT)/src/ui/Widgets/DateWidget.cpp \
   $(ROOT)/src/ui/Widgets/DurationWidget.cpp \
-  $(ROOT)/src/ui/Widgets/MapWidget.cpp \
   $(ROOT)/src/ui/Widgets/SelectableText.cpp \
   $(ROOT)/src/ui/Widgets/SelectableTextIcon.cpp \
   $(ROOT)/src/ui/Widgets/TimeWidget.cpp

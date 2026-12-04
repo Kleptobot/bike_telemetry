@@ -40,7 +40,7 @@ float FitnessFusion::hrCaloriePerSec(float bpm, const FitnessProfile& p) const {
     const float mass = p.riderMassKg;
 
     const float f = (age * 0.074f - mass * 0.1265672342f + bpm * 0.4472f - 20.4022f) / 251.1f;
-    const float m = (age * 0.2017f - mass * 0.1992094632f + bpm * 0.6309f - 55.0969f) / 251.1f;
+    const float m = (age * 0.2017f + mass * 0.1992094632f + bpm * 0.6309f - 55.0969f) / 251.1f;
 
     switch (p.caloricProfile) {
         case CaloricProfile::Female: return f;

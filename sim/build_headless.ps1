@@ -59,7 +59,6 @@ $fw = @(
     "$root\src\Loggers\CSVLogger.cpp",
     "$root\src\Loggers\CsvLogParser.cpp",
     "$yxml\\yxml.c",
-    "$root\src\Map\TileLoader.cpp",
     "$root\src\ui\UIManager.cpp",
     "$root\src\ui\Screens\BikeStatsScreen.cpp",
     "$root\src\ui\Screens\LogListScreen.cpp",
@@ -70,7 +69,6 @@ $fw = @(
     "$root\src\ui\Screens\TimeEditScreen.cpp",
     "$root\src\ui\Widgets\DateWidget.cpp",
     "$root\src\ui\Widgets\DurationWidget.cpp",
-    "$root\src\ui\Widgets\MapWidget.cpp",
     "$root\src\ui\Widgets\SelectableText.cpp",
     "$root\src\ui\Widgets\SelectableTextIcon.cpp",
     "$root\src\ui\Widgets\TimeWidget.cpp"

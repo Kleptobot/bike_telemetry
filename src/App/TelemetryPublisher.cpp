@@ -126,10 +126,6 @@ void TelemetryPublisher::update() {
     bus.publish(Topic::ImuGyroY, frame.imu.valid ? imu.f32_gyro_y : 0.0f);
     bus.publish(Topic::ImuGyroZ, frame.imu.valid ? imu.f32_gyro_z : 0.0f);
 
-    if (frame.gpsPos.valid) {
-        _model->gpsTrack().append(frame.gpsPos.lat, frame.gpsPos.lng, millis());
-    }
-
     const int utcOffset = _model->time().get().offset();
     const bool newFix = frame.gpsPos.valid && !_prevGpsPosValid;
     if (newFix && frame.gpsUtcTimeHMS.valid && frame.gpsUtcDateYMD.valid) {

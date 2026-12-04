@@ -46,7 +46,7 @@ Full simulator reference (flags, keys, scenarios, injected BLE sensors):
 | `sim/` | Desktop simulator: builds most of the real firmware for the host. See §5 and `sim/README.md`. |
 | `platformio.ini` | Firmware build config: board, C++17, build flags, library deps. |
 
-| `tiles/` | Map-tile pipeline. `tiles/convert_to_rgb565.py` (tracked) converts PNG tiles to raw RGB565; the tile images themselves are gitignored. |
+| `tiles/` | Experimental map-tile pipeline. `tiles/convert_to_rgb565.py` (tracked) converts PNG tiles to raw RGB565; map runtime sources are retained but excluded from firmware and simulator builds. |
 | `tiles_raw/` | Raw RGB565 slippy-map tiles (`z/x/y`, 256×256, 2 B/px) copied to the SD card as `/tiles/z/x/y.raw`. Gitignored. |
 | `kicad/` | Schematic + PCB. `kicad/obike_schem.pdf` is the readable schematic; `OBike-backups/` are auto-backups. |
 | `3D_CAD/` | Enclosure STLs/DXF and renders. |
@@ -93,7 +93,7 @@ topic/type tables.
 
 **`src/DataModel/DataModel.hpp`** aggregates the persistent providers
 (`time()`, `bio()`, `bike()`, `layout()`, `logger()`, `SD()`, `bluetooth()`,
-`gpsSettings()`) plus `bus()` and `gpsTrack()`. Settings JSON files
+`gpsSettings()`) plus `bus()`. Settings JSON files
 (`layout.txt`, `bikeStats.txt`, `biometrics.txt`, `time.txt`, `gpsConfig.txt`)
 are loaded/saved by `SettingsStore` through `IStorage` + ArduinoJson — see §6.
 
@@ -123,12 +123,12 @@ tick in `App::handleAppEvent()`.
 | `HAL/Measurements.hpp` | `MeasurementFrame` contract — see §3. |
 | `Fusion/` | `Fusion.*` (engine: altitude fusion, speed-source selection, grade, distance), `AltitudeFusion.*` (baro+GPS bias filter), `FitnessFusion.*` (calories, zones, NP/TSS), `FtpEstimator.*` (best 20-min avg × 0.95). |
 | `Loggers/` | `ILogger.hpp` interface; `FITLogger`/`FITWriter` (binary FIT), `TCXLogger` (XML), `CSVLogger`, and format-specific `FitLogParser`, `TcxLogParser`, and `CsvLogParser` modules for saved-log summaries. These parsers stream input and populate ride metrics through the small shared `LogParser` interface. New CSV logs end with a versioned summary row for duration, distance, and lap count; older CSV logs are still read for metrics present in their trackpoint rows. |
-| `DataModel/` | Providers + `DataBus` + `GpsTrack` (breadcrumb store for the map) — see §3. |
-| `Map/TileLoader.*` | Slippy-tile math + loading `/tiles/z/x/y.raw` RGB565 tiles from SD onto the canvas. |
+| `DataModel/` | Providers + `DataBus` — see §3. `GpsTrack.hpp` is retained experimental code and is not part of `DataModel`. |
+| `Map/TileLoader.*` | Retained experimental slippy-tile loader; excluded from firmware and simulator builds. |
 | `display/Display.*` | ST7789 wrapper: init, dirty-rect flush to hardware. |
 | `ui/UIManager.*` | Screen registry (`registerScreen<>()`, `showScreen()`), render/update/input dispatch, UI-event handling. |
 | `ui/Screens/` | One class per screen; IDs in `ScreenID.hpp` (None, MainMenu, Bluetooth, SettingsMenu, Biometrics, GPSSettings, TimeMenu, DisplayEdit, UnmountSD, BikeStats). Header-only screens exist (e.g. `MainScreen.hpp`, `BluetoothScreen.hpp`). |
-| `ui/Widgets/` | Reusable widgets: `BigDataWidget`/`SmallDataWidget` (tile metrics), `MapWidget`, `SelectableText*`/`SelectableTextIcon`, `ListView`, `TimeWidget`/`DateWidget`/`DurationWidget`, `BatteryWidget`, `BluttoothDeviceWidget` (sic), `CursorWidget`, `DisplayEditWidget`, `GridOverlayWidget`, `IconWidget`, `InputHints`, `Widget.hpp`, etc. |
+| `ui/Widgets/` | Reusable widgets: `BigDataWidget`/`SmallDataWidget` (tile metrics), `SelectableText*`/`SelectableTextIcon`, `ListView`, `TimeWidget`/`DateWidget`/`DurationWidget`, `BatteryWidget`, `BluttoothDeviceWidget` (sic), `CursorWidget`, `DisplayEditWidget`, `GridOverlayWidget`, `IconWidget`, `InputHints`, `Widget.hpp`, etc. `MapWidget.*` is retained experimental code and excluded from builds. |
 | `ui/GFX.h` | Adafruit_GFX glue + shared canvas helpers. |
 | `art/` | Bitmap/PNG assets embedded in firmware. |
 | `MAC.hpp` | Misc small utilities. |

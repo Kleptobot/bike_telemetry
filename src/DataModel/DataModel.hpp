@@ -9,7 +9,6 @@
 #include "SDStateProvider.hpp"
 #include "BikeDataProvider.hpp"
 #include "DataBus.hpp"
-#include "GpsTrack.hpp"
 #include "GpsSettingsProvider.hpp"
 
 enum class AppState {
@@ -37,11 +36,6 @@ public:
     DataBus& bus() { return _bus; }
     const DataBus& bus() const { return _bus; }
 
-    // Recent-position breadcrumb store for the map widget. App appends on
-    // each valid GPS fix; the store decimates to 1 Hz internally.
-    GpsTrack& gpsTrack() { return _gpsTrack; }
-    const GpsTrack& gpsTrack() const { return _gpsTrack; }
-
     const BluetoothDataProvider& bluetooth() const { return _bluetooth; }
     const TimeDataProvider& time() const { return _time; }
     const BioDataProvider& bio() const { return _bio; }
@@ -63,7 +57,6 @@ private:
     SDStateProvider _SD;
     AppState _appState;
     DataBus _bus;
-    GpsTrack _gpsTrack;
 };
 
 #endif
