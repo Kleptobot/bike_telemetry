@@ -65,8 +65,8 @@ bool TcxLogParser::step() {
 
 void TcxLogParser::_pushElem(const char* name) {
     if (_elemDepth < 12) {
-        strncpy(_elemNames[_elemDepth], name, 47);
-        _elemNames[_elemDepth][47] = '\0';
+        strncpy(_elemNames[_elemDepth], name, sizeof(_elemNames[0]) - 1);
+        _elemNames[_elemDepth][sizeof(_elemNames[0]) - 1] = '\0';
         _elemDepth++;
     }
 }

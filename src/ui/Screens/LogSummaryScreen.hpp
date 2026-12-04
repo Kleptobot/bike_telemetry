@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <variant>
 #include "ui/Screens/UIScreen.hpp"
 #include "ui/Screens/LogViewer.hpp"
 #include "ui/Widgets/SelectableTextIcon.hpp"
@@ -7,6 +8,7 @@
 #include "ui/Widgets/InputHints.hpp"
 #include "Loggers/LogParser.hpp"
 #include "Loggers/CsvLogParser.hpp"
+#include "Loggers/TcxLogParser.hpp"
 #include "HAL/HAL.hpp"
 
 // Summary of one saved ride, read and parsed from the log the user picked on
@@ -85,8 +87,9 @@ private:
     SelectableTextIconWidget backWidget;
     SelectableTextIconWidget deleteWidget;
     InputHintsWidget hints{5, 298, 2};
-    CsvLogParser _csvParser;
-    std::unique_ptr<LogParser> _ownedParser;
+    // CSV and TCX are mutually exclusive and share one preallocated slot.
+    std::variant<CsvLogParser, TcxLogParser> _csvTcxParser;
+    std::unique_ptr<LogParser> _fitParser;
     LogParser* _parser = nullptr;
     bool _parsing = false;
     bool _ok      = false;

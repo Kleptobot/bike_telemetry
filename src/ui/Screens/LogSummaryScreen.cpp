@@ -1,7 +1,6 @@
 #include "LogSummaryScreen.hpp"
 #include "HAL/HAL.hpp"
 #include "Loggers/FitLogParser.hpp"
-#include "Loggers/TcxLogParser.hpp"
 #include "ui/Screens/LogViewer.hpp"
 #include <array>
 #include <new>
@@ -80,15 +79,18 @@ bool LogSummaryScreen::openParser() {
               memcmp(_file.c_str() + _file.length() - 4, ".tcx", 4) == 0);
 
     if (_parser) _parser->close();
-    _ownedParser.reset();
+    _fitParser.reset();
     _parser = nullptr;
 
-    // nothrow new: with -fno-exceptions a failed allocation inside plain
-    // new/make_unique aborts. Report it and show the Error state instead.
-    if (isFit) _ownedParser.reset(new (std::nothrow) FitLogParser());
-    else if (isTcx) _ownedParser.reset(new (std::nothrow) TcxLogParser());
-    else _parser = &_csvParser;
-    if (_ownedParser) _parser = _ownedParser.get();
+    // FIT keeps its larger parser heap-owned; TCX and CSV use the shared slot.
+    if (isFit) {
+        _fitParser.reset(new (std::nothrow) FitLogParser());
+        if (_fitParser) _parser = _fitParser.get();
+    } else if (isTcx) {
+        _parser = &_csvTcxParser.emplace<TcxLogParser>();
+    } else {
+        _parser = &_csvTcxParser.emplace<CsvLogParser>();
+    }
     if (!_parser) {
         Serial.println("[LogSummary] out of memory allocating parser");
         _parsing = false;
@@ -113,7 +115,7 @@ void LogSummaryScreen::onExit() {
     // FAT/directory state alive while the host may rewrite the card over USB
     // MSC; close() is the documented, actually-happening close.
     if (_parser) _parser->close();
-    _ownedParser.reset();
+    _fitParser.reset();
     _parser = nullptr;
     _parsing = false;
     _ok = false;
@@ -137,7 +139,7 @@ void LogSummaryScreen::deleteCurrentLog() {
     // (open files can't be unlinked). Close first: this is the precondition
     // of the remove() below.
     if (_parser) _parser->close();
-    _ownedParser.reset();
+    _fitParser.reset();
     _parser = nullptr;
     _parsing = false;
     _ok = false;

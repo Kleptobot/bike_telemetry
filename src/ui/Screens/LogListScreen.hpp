@@ -16,6 +16,7 @@ public:
     LogListScreen(DataModel& model);
 
     void onEnter() override;
+    void onExit() override;
     void update(float dt) override;
     void render() override;
     void handleInput(const physIO input) override;

@@ -76,6 +76,11 @@ void LogListScreen::onEnter() {
     hints.setHint(1, nullptr, "view");
 }
 
+void LogListScreen::onExit() {
+    listView.clear();
+    std::vector<String>().swap(_paths);
+}
+
 void LogListScreen::refreshLogList() {
     // Collect matching logs (up to the storage listing limit), then sort
     // newest-first. Timestamped filenames sort by descending string order.
