@@ -129,7 +129,7 @@ bool CSVLogger::newLap(const timeData& currentTime) {
     return true;
 }
 
-bool CSVLogger::finaliseLogging() {
+bool CSVLogger::doFinaliseLogging() {
     if (!file.isOpen()) return false;
     const long elapsedSeconds = elapsed_Total().totalSeconds();
     file.print("#summary,1,");

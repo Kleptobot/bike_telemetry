@@ -25,7 +25,7 @@
 */
 class BluetoothSystem {
     public:
-    using DeviceListCallback = std::function<void(std::vector<BluetoothDevice> devices)>;
+    using DeviceListCallback = std::function<void(const std::vector<BluetoothDevice>& devices)>;
 
     /**
     * initialises the bluetooth system

@@ -10,7 +10,7 @@
 #define SCREEN_HEIGHT 320
 
 extern Adafruit_ST7789 Display;
-extern GFXcanvas16 canvas;
+extern GFXcanvas8 canvas;
 
 struct DirtyRect {
     int16_t x;

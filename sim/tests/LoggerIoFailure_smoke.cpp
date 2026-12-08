@@ -46,10 +46,15 @@ static bool completesHealthyLog(const char* name, Logger& logger,
         return false;
     }
 
-    const bool trackpointWritten = logger.addTrackpoint(point, start);
+    const timeData pointTime = start + timeDuration(1);
+    const bool trackpointWritten = logger.addTrackpoint(point, pointTime);
     const bool finalised = logger.finaliseLogging();
     if (!trackpointWritten || !finalised) {
         std::printf("FAIL: %s logger failed healthy log write/finalization\n", name);
+        return false;
+    }
+    if (logger.activeLap().totalSeconds() != 0) {
+        std::printf("FAIL: %s logger retained lap state after finalization\n", name);
         return false;
     }
     return true;

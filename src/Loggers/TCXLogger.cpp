@@ -203,7 +203,7 @@ bool TCXLogger::dataTransfer(File32 *from, File32 *to) {
     return !to->getWriteError();
 }
 
-bool TCXLogger::finaliseLogging() {
+bool TCXLogger::doFinaliseLogging() {
     if (!_started) return false;
 
     Serial.println("TCX::finaliseLogging entry");

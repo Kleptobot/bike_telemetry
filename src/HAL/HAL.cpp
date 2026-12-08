@@ -80,12 +80,15 @@ void HAL::init(timeData* date) {
     Wire.begin();
     Wire.setClock(100000); // 100kHz
     sensorSystem.init();
+     Serial.printf("[mem] Before BT: %lu B\n", dbgHeapUsed());
     bluetoothSystem.init(&storageSystem);
+    Serial.printf("[mem] After BT:  %lu B\n", dbgHeapUsed());
     for (int i=0; i<5; i++) {
         inputSystem.update(false);
         delay(50);
     }
     reInitStorage(date);
+    Serial.printf("[mem] After SD:  %lu B\n", dbgHeapUsed());
     _LC76G.begin(&Wire);
 }
 

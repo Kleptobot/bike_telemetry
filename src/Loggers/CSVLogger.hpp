@@ -15,7 +15,6 @@ public:
     bool startLogging(const timeData& currentTime) override;
     bool addTrackpoint(const Trackpoint& tp, const timeData& currentTime) override;
     bool newLap(const timeData& currentTime) override;
-    bool finaliseLogging() override;
 
     const timeDuration elapsed_Total() const override { return _currentTime - _startTime; }
     const timeDuration elapsed_Lap() const override {
@@ -30,6 +29,7 @@ private:
     char _filename[64];  // _startTime/_currentTime inherited from ILogger
     float _lastDistanceM = 0;
 
+    bool doFinaliseLogging() override;
     bool writeHeader();
 };
 

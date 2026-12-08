@@ -71,7 +71,11 @@ public:
     virtual bool startLogging(const timeData& currentTime) = 0;
     virtual bool addTrackpoint(const Trackpoint& tp, const timeData& currentTime) = 0;
     virtual bool newLap(const timeData& currentTime) = 0;
-    virtual bool finaliseLogging() = 0;
+    bool finaliseLogging() {
+        const bool succeeded = doFinaliseLogging();
+        laps.clear();
+        return succeeded;
+    }
     virtual const timeDuration elapsed_Total() const = 0;
     virtual const timeDuration elapsed_Lap() const = 0;
  
@@ -88,6 +92,8 @@ public:
     
     virtual ~ILogger() = default;
 protected:
+    virtual bool doFinaliseLogging() = 0;
+
     // Shared by all loggers: activity anchors + last trackpoint time, in
     // the base so pause()/resume() can shift them for timer-time.
     timeData _startTime;

@@ -2,11 +2,11 @@
 #define DEBUG_GPS 0
 #define DEBUG_INPUTS 0
 #define DEBUG_BLUETOOTH 0
-// Write a bounded Bluetooth event trace to /bt_diag.csv on the SD card.
 #define DEBUG_BT_DIAG 0
 #define DEBUG_I2C 0
 
 #include <Arduino.h>
+#include <malloc.h>
 #include "DebugConfig.hpp"
 #include "HAL/HAL.hpp"
 #include "App.hpp"
@@ -77,12 +77,14 @@ void loop() {
         Serial.printf("[boot] RESETREAS=0x%08lx\n",
                       (unsigned long)s_resetReason);
 #endif
-        
+        Serial.printf("[mem] Before HAL::init: %lu B\n", dbgHeapUsed());
         HAL::inst().init(&App::instance().getModel().time().get());
+        Serial.printf("[mem] After HAL::init:  %lu B\n", dbgHeapUsed());
 #if defined(NRF52_SERIES) || defined(NRF52)
         feedMainLoopWatchdog();
 #endif
         App::instance().begin(HAL::inst().SD());
+        Serial.printf("[mem] After App::begin: %lu B\n", dbgHeapUsed());
 #if defined(NRF52_SERIES) || defined(NRF52)
         feedMainLoopWatchdog();
 #endif
@@ -90,7 +92,9 @@ void loop() {
         Serial.println("App started");
         Serial.printf("Free heap: %d bytes\n", dbgHeapTotal() - dbgHeapUsed());
         Serial.println("SD card det state: " + String(HAL::inst().inputs().SD_Det.state));
-        
+        struct mallinfo mi = mallinfo();
+        Serial.printf("mallinfo -> arena: %d, used (uordblks): %d, free (fordblks): %d\n",
+                    mi.arena, mi.uordblks, mi.fordblks);
     }
 
     //update the HAL and App

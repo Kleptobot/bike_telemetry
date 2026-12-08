@@ -96,7 +96,9 @@ void BluetoothSystem::init(IStorage* storage) {
     }
     _storage = storage;
     BluetoothDiagnostics::init(storage);
-    Bluefruit.begin(0, 10);
+    Bluefruit.configCentralBandwidth(BANDWIDTH_NORMAL);
+    Bluefruit.configAttrTableSize(256); // Minimal GATT server table since prph_count = 0
+    Bluefruit.begin(0, 5);
     Bluefruit.setName("OBike");
 
     // Increase Blink rate to different from PrPh advertising mode
