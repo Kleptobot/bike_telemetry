@@ -60,12 +60,23 @@ void FitnessFusion::samplePower(float npWatts, float p3Watts, time_t sec) {
     if (_hasNpSec && sec == _lastNpSec) return;
     _lastNpSec = sec;
     _hasNpSec  = true;
+    _npRideSeconds++;
 
-    const float p4 = npWatts * npWatts * npWatts * npWatts;
-    _npSum4 += p4 - _npRing[_npIdx];   // slot starts 0 warm-up => subtracts nothing
-    _npRing[_npIdx] = p4;
-    _npIdx = (_npIdx + 1) % NP_WINDOW;
-    if (_npCount < NP_WINDOW) _npCount++;
+    if (_npPowerCount >= NP_WINDOW) {
+        _npPowerSum -= _npPowerRing[_npPowerIdx];
+    } else {
+        _npPowerCount++;
+    }
+    _npPowerRing[_npPowerIdx] = npWatts;
+    _npPowerSum += npWatts;
+    _npPowerIdx = (_npPowerIdx + 1) % NP_WINDOW;
+
+    if (_npPowerCount >= NP_WINDOW) {
+        const float avg30 = _npPowerSum / (float)NP_WINDOW;
+        const double avg30sq = (double)avg30 * (double)avg30;
+        _npRideSum4 += avg30sq * avg30sq;
+        _npRideCount++;
+    }
 
     _p3Sum += p3Watts - _p3Ring[_p3Idx];
     _p3Ring[_p3Idx] = p3Watts;
@@ -74,12 +85,15 @@ void FitnessFusion::samplePower(float npWatts, float p3Watts, time_t sec) {
 }
 
 void FitnessFusion::updateNp() {
-    if (_npCount == 0) {
+    if (_npRideCount == 0) {
         _out.normalizedPowerW = 0.0f;
         return;
     }
-    // NP = (mean(p^4))^(1/4), the standard weighted (rolling-30) plateau.
-    _out.normalizedPowerW = powf(_npSum4 / (float)_npCount, 0.25f);
+    // NP = (mean of completed 30 s power-average fourth powers)^(1/4).
+    const double mean4 = _npRideSum4 / (double)_npRideCount;
+    _out.normalizedPowerW = (mean4 > 0.0)
+        ? (float)pow(mean4, 0.25)
+        : 0.0f;
 }
 
 void FitnessFusion::updateP3() {
@@ -97,6 +111,7 @@ void FitnessFusion::update(const MeasurementFrame& f, const FitnessProfile& prof
     if (!(dtSec > 0.0f && dtSec < 5.0f)) return;
 
     const float bpm = f.heartRateBpm.live ? f.heartRateBpm.value : 0.0f;
+    const bool powerMeterLive = f.powerWatts.live;
 
     // --- HR zone and time in zone ------------------------------------------
     _out.hrZone = hrZoneFor(bpm, profile);
@@ -108,11 +123,11 @@ void FitnessFusion::update(const MeasurementFrame& f, const FitnessProfile& prof
     // Mechanical kJ -> dietary kcal at ~24 % gross efficiency:
     //   kcal = kJ / (EFFICIENCY * kJ_per_kcal)   (180 W for an hour ~ 645 kcal)
     float kcal = 0.0f;
-    if (powerWatts > 0.0f) {
+    if (powerMeterLive) {
         kcal = powerWatts * dtSec / 1000.0f / (EFFICIENCY * KJ_TO_KCAL);
-    } else if (estPowerWatts > 0.0f) {
+    } else if (!powerMeterLive && estPowerWatts > 0.0f) {
         kcal = estPowerWatts * dtSec / 1000.0f / (EFFICIENCY * KJ_TO_KCAL);
-    } else if (bpm > 0.0f) {
+    } else if (!powerMeterLive && bpm > 0.0f) {
         kcal = hrCaloriePerSec(bpm, profile) * dtSec;
     }
     if (kcal > 0.0f) {
@@ -122,7 +137,10 @@ void FitnessFusion::update(const MeasurementFrame& f, const FitnessProfile& prof
     // --- Normalized Power + power zone (power meter only) --------------------
     // The 3 s display ring takes the best available source each second: the
     // power meter when live, otherwise the physics estimate (0 when neither).
-    samplePower(powerWatts, powerWatts > 0.0f ? powerWatts : estPowerWatts, f.rtcNow.value);
+    const float displayPower = powerMeterLive
+        ? powerWatts
+        : (estPowerWatts > 0.0f ? estPowerWatts : 0.0f);
+    samplePower(powerMeterLive ? powerWatts : 0.0f, displayPower, f.rtcNow.value);
     updateNp();
     updateP3();
     _out.powerZone = powerZoneFor(powerWatts, profile);
@@ -130,20 +148,29 @@ void FitnessFusion::update(const MeasurementFrame& f, const FitnessProfile& prof
     // --- Intensity Factor and TSS ---------------------------------------------
     if (profile.ftpWatts > 0 && _out.normalizedPowerW > 0.0f) {
         _out.intensityFactor = _out.normalizedPowerW / (float)profile.ftpWatts;
-        // TSS = IF^2 x hours x 100; integrate the same dtSec as the calories.
-        _out.tss += _out.intensityFactor * _out.intensityFactor
-                  * (dtSec / 3600.0f) * 100.0f;
+        // TSS = n * NP * IF / (FTP * 3600) * 100.
+        if (_npRideSeconds > 0) {
+            _out.tss = (float)_npRideSeconds
+                * _out.normalizedPowerW
+                * _out.intensityFactor
+                / ((float)profile.ftpWatts * 3600.0f)
+                * 100.0f;
+        }
     } else {
         _out.intensityFactor = 0.0f;
+        _out.tss = 0.0f;
     }
 }
 
 void FitnessFusion::reset() {
     _out = FitnessOutput{};
-    _npCount = 0;
-    _npIdx   = 0;
-    _npSum4  = 0.0f;
-    for (uint8_t i = 0; i < NP_WINDOW; i++) _npRing[i] = 0.0f;
+    _npPowerCount = 0;
+    _npPowerIdx   = 0;
+    _npPowerSum   = 0.0f;
+    _npRideSum4   = 0.0;
+    _npRideCount  = 0;
+    _npRideSeconds = 0;
+    for (uint8_t i = 0; i < NP_WINDOW; i++) _npPowerRing[i] = 0.0f;
     _hasNpSec = false;
     _lastNpSec = -1;
     _p3Count = 0;

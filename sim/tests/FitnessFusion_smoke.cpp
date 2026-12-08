@@ -18,6 +18,8 @@ int main() {
             MeasurementFrame f;
             f.heartRateBpm.value = 132.0f;
             f.heartRateBpm.live  = true;
+            f.powerWatts.value   = 180.0f;
+            f.powerWatts.live    = true;
             f.rtcNow.value       = 1700000000 + i;
             ff.update(f, p, 1.0f, 180.0f, 0.0f);
         }

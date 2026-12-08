@@ -288,9 +288,17 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     _out.totalDescentM = _totalDescentM;
 
     // --- Stage 14: coasting detection ------------------------------------------
-    // Coasting = moving but not pedalling (low power, adequate speed).
-    _out.coasting = (_out.speedKmh >= COASTING_MIN_SPEED_KMH) &&
-                     (!f.powerWatts.live || f.powerWatts.value <= COASTING_MAX_POWER_W);
+    // A live power meter provides the direct coasting indication. Without
+    // one, a crank sensor is safer than treating every moving sample as coast.
+    if (_out.speedKmh >= COASTING_MIN_SPEED_KMH) {
+        if (f.powerWatts.live) {
+            _out.coasting = f.powerWatts.value <= COASTING_MAX_POWER_W;
+        } else {
+            _out.coasting = !_out.cadenceValid || _out.cadenceRpm < 10.0f;
+        }
+    } else {
+        _out.coasting = false;
+    }
 
     // --- Stage 14b: fitness channels (calories, zones, NP/IF/TSS) --------------
     // Runs after the power stages so it can pick between the power meter and

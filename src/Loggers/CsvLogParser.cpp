@@ -14,19 +14,23 @@ void CsvLogParser::_reset() {
     _hrColumn = -1;
     _cadenceColumn = -1;
     _powerColumn = -1;
+    _estimatedPowerColumn = -1;
     _caloriesColumn = -1;
     _npColumn = -1;
     _tssColumn = -1;
     _distanceColumn = -1;
     _hrTotal = 0;
     _powerTotal = 0;
+    _estimatedPowerTotal = 0;
     _cadenceTotal = 0;
     _hrCount = 0;
     _powerCount = 0;
+    _estimatedPowerCount = 0;
     _cadenceCount = 0;
     _speedCount = 0;
     _speedTotal = 0;
     _maxPower = 0;
+    _maxEstimatedPower = 0;
     _lastDistanceM = 0;
     _lastCalories = 0;
     _lastNp = 0;
@@ -84,6 +88,8 @@ bool CsvLogParser::_parseHeader(char* line) {
         else if (strcmp(columns[i], "heartrate") == 0) _hrColumn = i;
         else if (strcmp(columns[i], "cadence") == 0) _cadenceColumn = i;
         else if (strcmp(columns[i], "power") == 0) _powerColumn = i;
+        else if (strcmp(columns[i], "estimatedpower") == 0)
+            _estimatedPowerColumn = i;
         else if (strcmp(columns[i], "calories") == 0) _caloriesColumn = i;
         else if (strcmp(columns[i], "normalizedpower") == 0) _npColumn = i;
         else if (strcmp(columns[i], "tss") == 0) _tssColumn = i;
@@ -171,6 +177,8 @@ bool CsvLogParser::_parseDataRow(char* line) {
             return false;
     if (_distanceColumn >= 0 &&
         count <= static_cast<uint8_t>(_distanceColumn)) return false;
+    if (_estimatedPowerColumn >= 0 &&
+        count <= static_cast<uint8_t>(_estimatedPowerColumn)) return false;
 
     long long timestamp;
     if (!_parseTimestamp(columns[_timeColumn], timestamp)) return false;
@@ -180,11 +188,14 @@ bool CsvLogParser::_parseDataRow(char* line) {
     }
     _lastTimestamp = timestamp;
 
-    float speed, hr, cadence, power, calories, np, tss;
+    float speed, hr, cadence, power, estimatedPower = 0.0f;
+    float calories, np, tss;
     if (!_parseFloat(columns[_speedColumn], speed) ||
         !_parseFloat(columns[_hrColumn], hr) ||
         !_parseFloat(columns[_cadenceColumn], cadence) ||
         !_parseFloat(columns[_powerColumn], power) ||
+        (_estimatedPowerColumn >= 0 &&
+         !_parseFloat(columns[_estimatedPowerColumn], estimatedPower)) ||
         !_parseFloat(columns[_caloriesColumn], calories) ||
         !_parseFloat(columns[_npColumn], np) ||
         !_parseFloat(columns[_tssColumn], tss)) {
@@ -209,6 +220,12 @@ bool CsvLogParser::_parseDataRow(char* line) {
         _powerTotal += static_cast<uint32_t>(power);
         ++_powerCount;
         if (power > _maxPower) _maxPower = power;
+    }
+    if (estimatedPower > 0) {
+        _estimatedPowerTotal += static_cast<uint32_t>(estimatedPower);
+        ++_estimatedPowerCount;
+        if (estimatedPower > _maxEstimatedPower)
+            _maxEstimatedPower = estimatedPower;
     }
     if (_distanceColumn >= 0) {
         float distance;
@@ -254,6 +271,11 @@ void CsvLogParser::_finalise() {
         _stats.avgPower = static_cast<uint16_t>(_powerTotal / _powerCount);
     if (_powerCount > 0)
         _stats.maxPower = static_cast<uint16_t>(_maxPower);
+    else if (_estimatedPowerCount > 0) {
+        _stats.avgPower = static_cast<uint16_t>(
+            _estimatedPowerTotal / _estimatedPowerCount);
+        _stats.maxPower = static_cast<uint16_t>(_maxEstimatedPower);
+    }
     if (_cadenceCount > 0)
         _stats.avgCadence = static_cast<uint16_t>(_cadenceTotal / _cadenceCount);
     _stats.calories = _lastCalories;
