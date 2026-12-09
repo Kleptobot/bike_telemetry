@@ -47,7 +47,12 @@ public:
     }
 
     void onEnter() override {
-        listView.setIndex(0);
+        const int selectedIndex = listView.selectedIndex();
+        if (selectedIndex >= 0 &&
+            selectedIndex < static_cast<int>(_items.size()) &&
+            _items[selectedIndex].targetScreen == ScreenID::MainMenu) {
+            listView.setIndex(0);
+        }
         hints.setHint(0, epd_bitmap_UP, "move");
         hints.setHint(1, nullptr, "choose");
     }
@@ -66,9 +71,6 @@ public:
 
     void handleInput(physIO input) override {
         listView.handleInput(input);
-        if (listView.selectedIndex() != _lastIndex) {
-        }
-        _lastIndex = listView.selectedIndex();
     }
 
 private:
@@ -76,5 +78,4 @@ private:
     InputHintsWidget hints{5, 300, 2};
     std::vector<SettingsMenuItem> _items;
     uint32_t _version = 0;
-    int _lastIndex = 0;
 };

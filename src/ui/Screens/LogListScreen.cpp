@@ -77,6 +77,16 @@ void LogListScreen::onEnter() {
 }
 
 void LogListScreen::onExit() {
+    const int selectedIndex = listView.selectedIndex();
+    if (selectedIndex >= 0 &&
+        static_cast<size_t>(selectedIndex) < _paths.size() &&
+        _paths[selectedIndex].length() == 0) {
+        _pageStart = 0;
+        _lastSelectedIndex = 0;
+    } else {
+        _lastSelectedIndex = std::max(selectedIndex, 0);
+    }
+
     listView.clear();
     std::vector<String>().swap(_paths);
 }
@@ -112,14 +122,20 @@ void LogListScreen::refreshLogList() {
                   return strcmp(a.name, b.name) > 0;
               });
 
-    _pageStart = 0;
+    if (_logCount == 0) {
+        _pageStart = 0;
+    } else {
+        const uint8_t lastPageStart =
+            ((_logCount - 1) / kLogPageSize) * kLogPageSize;
+        _pageStart = std::min(_pageStart, lastPageStart);
+    }
     Serial.printf("[LogList] building %u logs in pages heap=%u\n",
                   (unsigned)_logCount,
                   (unsigned)(dbgHeapTotal() - dbgHeapUsed()));
-    buildPage();
+    buildPage(true);
 }
 
-void LogListScreen::buildPage() {
+void LogListScreen::buildPage(bool restoreSelection) {
     // The canvas is cleared each frame, so flush the old page's entire area to
     // erase rows that do not exist on the new (shorter) page.
     Disp::markDirty(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
@@ -178,7 +194,13 @@ void LogListScreen::buildPage() {
     if (!addRow("Back", "", epd_bitmap_left)) {
         Serial.println("[LogList] out of memory creating Back row");
     }
-    listView.setIndex(0);
+    if (restoreSelection && listView.size() > 0) {
+        const int lastIndex = std::min(
+            _lastSelectedIndex, static_cast<int>(listView.size()) - 1);
+        listView.setIndex(static_cast<uint>(lastIndex));
+    } else {
+        listView.setIndex(0);
+    }
     Serial.printf("[LogList] page rows=%u heap=%u\n",
                   (unsigned)listView.size(),
                   (unsigned)(dbgHeapTotal() - dbgHeapUsed()));

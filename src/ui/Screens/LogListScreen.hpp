@@ -23,11 +23,12 @@ public:
 
 private:
     void refreshLogList();
-    void buildPage();
+    void buildPage(bool restoreSelection = false);
 
     ListView<SelectableTextIconWidget> listView;
     std::vector<String> _paths;
     InputHintsWidget hints{5, 298, 2};
     uint8_t _logCount = 0;
     uint8_t _pageStart = 0;
+    int _lastSelectedIndex = 0;
 };
