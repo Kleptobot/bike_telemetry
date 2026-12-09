@@ -34,9 +34,9 @@ int main() {
     setEvent(frame.wheelRevs, 0xFFFFFFFFu, (uint16_t)(65000u + 1024u), 2000, 1);
     setEvent(frame.crankRevs, 0xFFFFFFFFu, (uint16_t)(65000u + 1024u), 2000, 2);
     fusion.update(frame, 2100, profile);
-    if (std::fabs(fusion.out().wheelRpm - 0.6f) > 0.01f ||
-        std::fabs(fusion.out().cadenceRpm - 0.6f) > 0.01f) {
-        std::printf("FAIL: filtered output did not respond to the first 60 RPM event delta\n");
+    if (std::fabs(fusion.out().wheelRpm - 60.0f) > 0.01f ||
+        std::fabs(fusion.out().cadenceRpm - 60.0f) > 0.01f) {
+        std::printf("FAIL: first event interval was not used to seed the rate\n");
         failures++;
     }
 
@@ -47,9 +47,9 @@ int main() {
     setEvent(frame.crankRevs, 0u, (uint16_t)(488u + 10240u), 12000, 2);
     fusion.update(frame, 2100, profile);
     if (!fusion.out().wheelRpmValid || !fusion.out().cadenceValid ||
-        fusion.out().wheelRpm <= 0.6f || fusion.out().wheelRpm >= 1.0f ||
-        fusion.out().cadenceRpm <= 0.6f || fusion.out().cadenceRpm >= 1.0f) {
-        std::printf("FAIL: late, wrapped event deltas were not handled smoothly\n");
+        std::fabs(fusion.out().wheelRpm - 38.4f) > 0.05f ||
+        std::fabs(fusion.out().cadenceRpm - 38.4f) > 0.05f) {
+        std::printf("FAIL: rolling rate across wrapped counters was incorrect\n");
         failures++;
     }
 

@@ -139,15 +139,25 @@ public:
 
 private:
     struct EventRateState {
+        static constexpr uint8_t  HIST = 4;
+        // Longest sensor-time span the window may cover (1/1024 s units, ~5 s).
+        // Oldest events are dropped beyond this, but never below 2 entries.
+        static constexpr uint32_t MAX_WINDOW_TICKS = 5120;
+        // Staleness must always fire well before a single interval can alias
+        // against the 16-bit sensor clock (64 s).
+        static constexpr uint32_t MAX_STALE_TIMEOUT_MS = 60000;
+
         uint32_t sourceId = 0;
-        uint32_t previousCounter = 0;
-        uint16_t previousEventTime = 0;
-        uint32_t lastEventMs = 0;
-        uint32_t revolutionDelta = 0;
-        uint16_t eventTimeDelta = 0;
-        float filteredRpm = 0.0f;
-        bool hasBaseline = false;
-        bool hasRate = false;
+        uint32_t histCounter[HIST] = {};
+        uint32_t histTime[HIST]    = {};   // UNWRAPPED sensor time, 1/1024 s, arbitrary origin
+        uint16_t lastRawTime       = 0;    // last raw 16-bit sensor timestamp, for unwrapping
+        uint8_t  histCount = 0;
+
+        uint32_t lastEventMs    = 0;
+        uint32_t lastIntervalMs = 0;
+        float    filteredRpm    = 0.0f;
+        bool     hasBaseline    = false;
+        bool     hasRate        = false;
     };
 
     AltitudeFusion _alt;
@@ -238,6 +248,8 @@ private:
 
     float updateEventRate(const EventCount& event, EventRateState& state,
                           uint32_t nowMs, uint32_t staleTimeoutMs,
+                          float filterAlpha,
+                          uint32_t decayMarginMs, uint32_t decayDurationMs,
                           bool& valid);
     void updateDistance(const MeasurementFrame& f, uint16_t wheelCircumferenceMm);
 };
