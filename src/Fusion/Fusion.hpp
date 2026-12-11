@@ -130,7 +130,8 @@ public:
         _fitness.reset();
         _shiftCount = 0;
         _hasStableGear = false;
-        _shiftConfirmTicks = 0;
+        _hasGearCandidate = false;
+        _lastShiftMs = 0;
         _totalAscentM = 0.0f;
         _totalDescentM = 0.0f;
     }
@@ -158,6 +159,7 @@ private:
         float    filteredRpm    = 0.0f;
         bool     hasBaseline    = false;
         bool     hasRate        = false;
+        bool     fresh          = false;   // estimate is current (not decaying/stale)
     };
 
     AltitudeFusion _alt;
@@ -201,10 +203,15 @@ private:
     float _wheelTotalDistanceM = 0.0f;
 
     // --- Gear-shift detection state ---
-    float   _stableGear     = 0.0f;   // gear ratio the tracker currently believes
-    uint8_t _shiftConfirmTicks = 0;   // consecutive out-of-band samples
-    uint32_t _shiftCount    = 0;      // confirmed shifts this ride
-    bool    _hasStableGear  = false;
+    float    _stableGear           = 0.0f;   // ratio of the currently held gear
+    bool     _hasStableGear        = false;
+    float    _gearCandidate        = 0.0f;   // where the ratio settled after leaving the band
+    uint32_t _gearCandidateSinceMs = 0;
+    bool     _hasGearCandidate     = false;
+    uint32_t _lastShiftMs          = 0;
+    uint32_t _shiftCount           = 0;
+    uint32_t _gearWheelSrc         = 0;      // re-anchor silently if a sensor changes
+    uint32_t _gearCrankSrc         = 0;
 
     // --- GNSS quality state ---
     uint8_t _gpsQuality     = 0;      // 0 Good, 1 Fair, 2 Poor
@@ -232,8 +239,17 @@ private:
     // away from the tracked stable value by at least GEAR_SHIFT_DELTA for
     // GEAR_SHIFT_CONFIRM_TICKS consecutive valid samples (rejects momentary
     // cadence/speed noise), with cadence above the gear-ratio minimum.
-    static constexpr float   GEAR_SHIFT_DELTA         = 0.15f;
-    static constexpr uint8_t GEAR_SHIFT_CONFIRM_TICKS = 2;
+    // A shift = ratio leaves a band around the held gear AND then stays put
+    // (within CANDIDATE_BAND) for HOLD_MS of continuous driven samples.
+    static constexpr float    GEAR_SHIFT_REL_BAND       = 0.055f;  // 5.5% (smallest cassette step ~6%)
+    static constexpr float    GEAR_CANDIDATE_BAND       = 0.03f;   // new position must be stable to 3%
+    static constexpr uint32_t GEAR_SHIFT_HOLD_MS        = 1000;
+    static constexpr uint32_t GEAR_SHIFT_MIN_INTERVAL_MS = 1500;   // lockout after a confirmed shift
+    static constexpr float    GEAR_FOLLOW_TAU_S         = 8.0f;    // slow reference trim, time-based
+    // Only sample the ratio while the drivetrain is actually driving the wheel.
+    static constexpr float    GEAR_SHIFT_MIN_CADENCE_RPM = 30.0f;
+    static constexpr float    GEAR_SHIFT_MIN_WHEEL_RPM   = 20.0f;
+    static constexpr float    GEAR_SHIFT_MIN_POWER_W     = 20.0f;  // when a power meter is live
 
     // GNSS quality: Poor when there is no fix, HDOP is very high or too few
     // satellites; Fair one band up. A demotion needs GPS_DEGRADE_TICKS

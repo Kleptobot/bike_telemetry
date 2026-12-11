@@ -81,6 +81,7 @@ float FusionEngine::updateEventRate(const EventCount& event,
     if (ageMs < 0) ageMs = 0;
 
     if ((uint32_t)ageMs > staleTimeoutMs) {
+        state.fresh       = false;
         state.filteredRpm = 0.0f;
         state.hasRate     = false;
         state.histCount   = 0;
@@ -88,6 +89,7 @@ float FusionEngine::updateEventRate(const EventCount& event,
     }
 
     valid = true;
+    state.fresh = false;
     if (!state.hasRate) return 0.0f;
 
     // Decay begins once the gap exceeds the last interval plus a margin for
@@ -107,6 +109,7 @@ float FusionEngine::updateEventRate(const EventCount& event,
         const float scale = 1.0f - (float)into / (float)decayDurationMs;
         return state.filteredRpm * scale;
     }
+    state.fresh = true;
     return state.filteredRpm;
 }
 
@@ -280,6 +283,7 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     _out.gearRatioValid = false;
     _out.gearRatio = 0.0f;
     if (_out.wheelRpmValid && _out.cadenceValid &&
+        _wheelRate.fresh && _crankRate.fresh &&
         _out.cadenceRpm >= GEAR_RATIO_MIN_CADENCE_RPM) {
         _out.gearRatio = _out.wheelRpm / _out.cadenceRpm;
         _out.gearRatioValid = true;
@@ -423,25 +427,65 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     // each cassette/chainring position is a new reference, not a drift.
     {
         bool shifted = false;
-        if (_out.gearRatioValid) {
+        const uint32_t now = f.tickStartMs;
+
+        // A different sensor means the old ratio isn't comparable: re-anchor silently.
+        if (_wheelRate.sourceId != _gearWheelSrc ||
+            _crankRate.sourceId != _gearCrankSrc) {
+            _gearWheelSrc = _wheelRate.sourceId;
+            _gearCrankSrc = _crankRate.sourceId;
+            _hasStableGear    = false;
+            _hasGearCandidate = false;
+        }
+
+        // Sample only when the crank is really driving the wheel. Coasting,
+        // soft-pedalling (power meter) and decaying estimates are excluded.
+        const bool driven =
+            !_out.coasting &&
+            !(f.powerWatts.live && f.powerWatts.value < GEAR_SHIFT_MIN_POWER_W);
+        const bool sampleOk =
+            _out.gearRatioValid && driven &&
+            _out.cadenceRpm >= GEAR_SHIFT_MIN_CADENCE_RPM &&
+            _out.wheelRpm   >= GEAR_SHIFT_MIN_WHEEL_RPM;
+
+        if (!sampleOk) {
+            // Hold time must be continuous: a gap restarts the candidate.
+            // _stableGear is kept, so a shift made while coasting is still
+            // detected once pedalling resumes.
+            _hasGearCandidate = false;
+        } else {
+            const float r = _out.gearRatio;
             if (!_hasStableGear) {
-                _stableGear = _out.gearRatio;
+                _stableGear = r;
                 _hasStableGear = true;
-                _shiftConfirmTicks = 0;
-            } else if (fabsf(_out.gearRatio - _stableGear) >= GEAR_SHIFT_DELTA) {
-                if (++_shiftConfirmTicks >= GEAR_SHIFT_CONFIRM_TICKS) {
-                    _stableGear = _out.gearRatio;
-                    _shiftConfirmTicks = 0;
+                _hasGearCandidate = false;
+            } else {
+                const float dev = fabsf(r - _stableGear) / _stableGear;
+                if (dev < GEAR_SHIFT_REL_BAND) {
+                    // Inside the held gear's band: trim the reference very
+                    // slowly (time-based) and drop any candidate.
+                    if (dtSec > 0.0f)
+                        _stableGear += (dtSec / GEAR_FOLLOW_TAU_S) * (r - _stableGear);
+                    _hasGearCandidate = false;
+                } else if (!_hasGearCandidate ||
+                           fabsf(r - _gearCandidate) / _gearCandidate > GEAR_CANDIDATE_BAND) {
+                    // Outside the band but not yet settled: (re)start the timer here.
+                    _gearCandidate = r;
+                    _gearCandidateSinceMs = now;
+                    _hasGearCandidate = true;
+                } else if (now - _gearCandidateSinceMs >= GEAR_SHIFT_HOLD_MS &&
+                           (_shiftCount == 0 ||
+                            now - _lastShiftMs >= GEAR_SHIFT_MIN_INTERVAL_MS)) {
+                    _stableGear = r;
+                    _hasGearCandidate = false;
+                    _lastShiftMs = now;
                     _shiftCount++;
                     shifted = true;
                 }
-            } else {
-                _stableGear = _out.gearRatio;
-                _shiftConfirmTicks = 0;
             }
         }
         _out.gearShifted = shifted;
-        _out.shiftCount = _shiftCount;
+        _out.shiftCount  = _shiftCount;
     }
 
     // --- Stage 15: independent GPS and wheel distance estimates ---------------
