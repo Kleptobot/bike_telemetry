@@ -13,7 +13,9 @@ public:
 
 private:
     static constexpr uint8_t kLocalTypeCount = 16;
-    static constexpr uint8_t kMaxFields = 32;
+    // FITLogger emits at most 10 fields per message; keep headroom without
+    // making the parser larger than the summary screen's existing CSV slot.
+    static constexpr uint8_t kMaxFields = 16;
     static constexpr uint8_t kMaxDeveloperFields = 16;
     static constexpr uint16_t kRecordMessage = 20;
     static constexpr uint16_t kLapMessage = 19;
@@ -32,8 +34,7 @@ private:
         uint16_t globalNumber;
         uint8_t fieldCount;
         FieldDefinition fields[kMaxFields];
-        uint8_t developerFieldCount;
-        uint8_t developerFieldSizes[kMaxDeveloperFields];
+        uint16_t developerDataSize;
     };
 
     struct MessageValues {

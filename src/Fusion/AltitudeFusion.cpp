@@ -15,10 +15,11 @@ void AltitudeFusion::altitudeDPSUpdate(float dpsAlt, float dtSeconds) {
     if (!imuAltitudeValid) {
         imuPredictedAltM = est_alt;
         imuAltitudeValid = true;
-    } else {
-        // Barometric updates anchor the short IMU prediction. This is a slow
-        // correction rather than a hard reset, avoiding a 1 Hz altitude step.
-        imuPredictedAltM += (est_alt - imuPredictedAltM) * k_baro;
+    } else if (dtSeconds > 0.0f && dtSeconds <= 5.0f) {
+        const float altitudeCorrectionAlpha =
+            dtSeconds / (IMU_ALTITUDE_CORRECTION_TAU_S + dtSeconds);
+        imuPredictedAltM +=
+            (est_alt - imuPredictedAltM) * altitudeCorrectionAlpha;
     }
 
     // Keep pressure as the absolute/slow vertical-rate reference. The IMU
@@ -77,16 +78,16 @@ void AltitudeFusion::altitudeIMUUpdate(float accelXG, float accelYG,
     const float gravityUnitY = gravityY / gravityMagnitude;
     const float gravityUnitZ = gravityZ / gravityMagnitude;
 
-    // The low-pass gravity estimate removes the mounting/DC contribution.
-    // Projecting the residual specific force onto this direction gives
-    // approximately linear acceleration along global vertical.
+    // The resting specific-force vector points along physical up. Project the
+    // residual onto it to get vertical acceleration, independent of sensor
+    // mounting orientation.
     const float residualX = accelXG - gravityX;
     const float residualY = accelYG - gravityY;
     const float residualZ = accelZG - gravityZ;
     const float rawVerticalAccelMs2 =
-        -(residualX * gravityUnitX +
-          residualY * gravityUnitY +
-          residualZ * gravityUnitZ) * STANDARD_GRAVITY;
+        (residualX * gravityUnitX +
+         residualY * gravityUnitY +
+         residualZ * gravityUnitZ) * STANDARD_GRAVITY;
 
     const float accelTau =
         1.0f / (2.0f * 3.14159265358979323846f * IMU_ACCEL_CUTOFF_HZ);
@@ -114,10 +115,6 @@ void AltitudeFusion::altitudeIMUUpdate(float accelXG, float accelYG,
         imuPredictedAltM = est_alt;
         imuAltitudeValid = true;
     }
-
-    // Keep the displayed vario responsive between one-second barometer updates.
-    est_vel_z = 0.7f * imuVerticalVelMs + 0.3f * est_vel_z;
-    if (fabsf(est_vel_z) < 0.05f) est_vel_z = 0.0f;
 }
 
 void AltitudeFusion::altitudeGPSCorrect(float gpsAlt) {

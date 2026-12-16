@@ -263,11 +263,18 @@ void App::update() {
             break;
 
         case AppState::LOGGING:
-            HAL::inst().bluetooth().setMode(E_Type_BT_Mode::idle);
+            if (!HAL::inst().bluetooth().all_devices_discovered())
+                HAL::inst().bluetooth().setMode(E_Type_BT_Mode::connect);
+            else
+                HAL::inst().bluetooth().setMode(E_Type_BT_Mode::idle);
             if (!_ride.update(rideState, state_prev)) state = AppState::IDLE;
             break;
         
         case AppState::PAUSED:
+            if (!HAL::inst().bluetooth().all_devices_discovered())
+                HAL::inst().bluetooth().setMode(E_Type_BT_Mode::connect);
+            else
+                HAL::inst().bluetooth().setMode(E_Type_BT_Mode::idle);
             _ride.update(rideState, state_prev);
             break;
         
@@ -284,6 +291,12 @@ void App::update() {
 }
 
 void App::updateIdleSleep(const physIO& io, uint32_t now) {
+    const UIScreen* activeScreen = ui.getActiveScreen();
+    if (activeScreen && activeScreen->preventsIdleSleep()) {
+        _idleActive = false;
+        return;
+    }
+
     // Any button physically down counts as user activity - it covers short
     // presses, long holds and the sleep gesture without edge-case misses.
     const bool activity = io.Up.state || io.Down.state || io.Left.state ||

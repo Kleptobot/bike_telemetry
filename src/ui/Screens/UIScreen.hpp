@@ -29,6 +29,7 @@ class UIScreen {
         virtual void update(float dt) = 0;
         virtual void render() = 0;
         virtual void handleInput(const physIO input) = 0;
+        virtual bool preventsIdleSleep() const { return false; }
 
         void setEventBus(UIEventBus* bus) { eventBus = bus; }
 

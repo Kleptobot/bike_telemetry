@@ -4,6 +4,7 @@
 #include "display/Display.hpp"
 #include "DataModel/DataModel.hpp"
 #include "ui/GFX.h"
+#include <cstring>
 
 class DisplayEditWidget : public Widget {
 public:
@@ -12,18 +13,11 @@ public:
         { setType(type); }
 
     void render() override {
+        Disp::markDirty(_x, _y, _width, _height);
         //Serial.printf("render idx? menu=%d inMode=%d x=%d y=%d\n", _menu, _inMode, _x, _y);
         if (!visible) {
             Disp::fillRect(_x, _y, _width, _height, ST77XX_BLACK);
             return;
-        }
-
-        // Clear wherever we were last drawn, if it's different from where we are now
-        if (_lastRenderX != _x || _lastRenderY != _y ||
-            _lastRenderW != _width || _lastRenderH != _height) {
-            if (_lastRenderW > 0 && _lastRenderH > 0) {
-                Disp::fillRect(_lastRenderX, _lastRenderY, _lastRenderW, _lastRenderH, ST77XX_BLACK);
-            }
         }
 
         uint16_t colour = ST77XX_WHITE;
@@ -40,10 +34,6 @@ public:
         if (_inMode) drawModeArrows();
         _inModeLast = _inMode;
 
-        _lastRenderX = _x;
-        _lastRenderY = _y;
-        _lastRenderW = _width;
-        _lastRenderH = _height;
     }
 
     void setMode(WidgetSubMode m) {
@@ -115,12 +105,12 @@ public:
         drawRightArrow();
     }
 
-    void setMenu(bool menu) { 
+    void setMenu(bool menu) {
         if (_menu != menu) invalidate();
         _menu = menu;
     }
 
-    void setInMode(bool inMode) { 
+    void setInMode(bool inMode) {
         if (_inMode != inMode) invalidate();
         _inMode = inMode;
     }
@@ -131,16 +121,25 @@ public:
         if (changed) { calcTextCoords(); invalidate(); }
     }
 
+    void setRenderBounds(int x, int y, int w, int h) {
+        // This renderer is reused across tiles; Widget setters would dirty the
+        // previous tile on every reposition.
+        const bool sizeChanged = w != _width || h != _height;
+        _x = x;
+        _y = y;
+        _width = w;
+        _height = h;
+        if (sizeChanged) calcTextCoords();
+    }
+
 private:
     Topic _type = Topic::TopicCount;
     WidgetSubMode _mode = WidgetSubMode::CHANGE_TYPE;
-    bool _menu = false, _menuLast = false;;
+    bool _menu = false, _menuLast = false;
     bool _inMode = false, _inModeLast = false;
-    int _lastRenderX = -1, _lastRenderY = -1, _lastRenderW = -1, _lastRenderH = -1;
-
     static constexpr uint8_t MAX_TEXT_SIZE = 8;
     
-    String _text;
+    const char* _text = "";
     uint8_t _size = 1;
     int _offsetX = 0;
     int _offsetY = 0;
@@ -188,8 +187,8 @@ private:
         Disp::print(_text);
     }
 
-    void setText(String text) {
-        if (_text != text) {
+    void setText(const char* text) {
+        if (strcmp(_text, text) != 0) {
             invalidate();
             _text = text;
             calcTextCoords();

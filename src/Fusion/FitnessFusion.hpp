@@ -18,8 +18,8 @@
 //   - heart-rate zone (1-5) from the rider's five zone starts, plus the
 //     accumulated seconds in each zone,
 //   - power zone (1-5) from FTP bands (55/75/90/105 %),
-//   - 30 s rolling Normalized Power (power meter only),
-//   - Intensity Factor = NP / FTP, and accumulated TSS = IF^2 * hours * 100.
+//   - ride-long Normalized Power from 30 s power averages (power meter only),
+//   - Intensity Factor = NP / FTP, and TSS = n * NP * IF / (FTP * 3600) * 100.
 //
 // It is pure state + one update() call per App tick; it owns no I/O and is
 // reset() exactly when the ride distance resets (logging start), so its
@@ -47,7 +47,7 @@ struct FitnessOutput {
     float   caloriesKcal    = 0.0f;
     uint8_t hrZone          = 0;   // 0 = no HR / below zone 1; else 1..5
     uint8_t powerZone       = 0;   // 0 = no power / FTP unset; else 1..5
-    float   normalizedPowerW = 0.0f;   // 30 s rolling NP
+    float   normalizedPowerW = 0.0f;   // ride-wide NP from 30 s averages
     float   avg3sPowerW      = 0.0f;  // 3 s rolling display power (meter or estimate)
     float   intensityFactor  = 0.0f;   // NP / FTP
     float   tss              = 0.0f;   // accumulated training stress score
@@ -83,13 +83,16 @@ private:
     // 3 s display-power window: 3 samples x 1 Hz, same RTC-second gating.
     static constexpr uint8_t P3_WINDOW   = 3;
 
-    // --- NP rolling window state --------------------------------------------
-    // Ring of power^4 samples so the running mean can be updated in O(1);
-    // zero-filled slots contribute 0^4 = 0, so the warm-up mean is correct.
-    float  _npRing[NP_WINDOW] = { 0.0f };
-    uint8_t _npIdx   = 0;
-    uint8_t _npCount = 0;
-    float  _npSum4   = 0.0f;   // sum of p^4 over the window
+    // --- Normalized Power state --------------------------------------------
+    // Keep a rolling 30-s average of live power, then raise each completed
+    // 30-s average to the fourth power for the ride-long NP calculation.
+    float   _npPowerRing[NP_WINDOW] = { 0.0f };
+    uint8_t _npPowerIdx   = 0;
+    uint8_t _npPowerCount = 0;
+    float   _npPowerSum   = 0.0f;
+    double  _npRideSum4   = 0.0;   // sum of (30 s average)^4 over the ride
+    uint32_t _npRideCount = 0;     // completed 30 s averages
+    uint32_t _npRideSeconds = 0;   // elapsed one-second power samples
     bool   _hasNpSec = false;
     time_t _lastNpSec = -1;    // last RTC second a sample was pushed
 

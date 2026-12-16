@@ -1,6 +1,6 @@
 // Standalone smoke test for idempotent paired-device loading. Build and run
 // from sim/:
-//   g++ -std=gnu++17 -I stubs -I ..\src -I ..\.pio\libdeps\seeed-xiao-afruitnrf52-nrf52840-sense\ArduinoJson\src tests\BluetoothDeviceLoad_smoke.cpp ..\src\HAL\Bluetooth\BluetoothSystem.cpp ..\src\HAL\Bluetooth\BT_Device.cpp ..\src\HAL\Bluetooth\csc.cpp ..\src\HAL\Bluetooth\cps.cpp ..\src\HAL\Bluetooth\hrm.cpp stubs\Arduino.cpp stubs\SdFat.cpp stubs\bluefruit.cpp -o build\BluetoothDeviceLoad_smoke.exe
+//   g++ -std=gnu++17 -I stubs -I ..\src -I ..\.pio\libdeps\seeed-xiao-afruitnrf52-nrf52840-sense\ArduinoJson\src tests\BluetoothDeviceLoad_smoke.cpp ..\src\HAL\Bluetooth\BluetoothSystem.cpp ..\src\HAL\Bluetooth\BluetoothDiagnostics.cpp ..\src\HAL\Bluetooth\BT_Device.cpp ..\src\HAL\Bluetooth\csc.cpp ..\src\HAL\Bluetooth\cps.cpp ..\src\HAL\Bluetooth\hrm.cpp stubs\Arduino.cpp stubs\SdFat.cpp stubs\bluefruit.cpp -o build\BluetoothDeviceLoad_smoke.exe
 //   build\BluetoothDeviceLoad_smoke.exe
 
 #include "HAL/Bluetooth/BluetoothSystem.hpp"
@@ -11,6 +11,7 @@
 #include <string>
 
 extern const bool ENABLE_BLUETOOTH_DEBUG = false;
+extern const bool ENABLE_BT_DIAG = false;
 
 class HostStorage : public IStorage {
 public:

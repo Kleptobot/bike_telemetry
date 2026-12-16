@@ -241,7 +241,7 @@ void FITLogger::writeActivityMessage(uint32_t endTimeFit) {
     _writer.writeU8(1);   // event_type: 1 = stop
 }
 
-bool FITLogger::finaliseLogging() {
+bool FITLogger::doFinaliseLogging() {
     if (!_open) return false;   // nothing was ever written
 
     uint32_t endFit = toFitTimestamp(_currentTime.unixtime());

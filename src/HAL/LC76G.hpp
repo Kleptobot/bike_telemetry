@@ -337,7 +337,13 @@ class LC76G
     uint16_t _NMEAlength;
     uint16_t _txLength;
     std::queue<TxCommand> _txQueue;
-    std::queue<Sentence> _sentences;
+    
+    static constexpr size_t MAX_QUEUED_SENTENCES = 8;
+    Sentence _sentences[MAX_QUEUED_SENTENCES];
+    size_t _ringHead = 0;
+    size_t _ringTail = 0;
+    size_t _ringCount = 0;
+
     std::vector<PendingResponse> _responses;
     
     uint8_t _lengthBytes[4];

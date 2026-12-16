@@ -300,6 +300,40 @@ int main() {
         failures++;
     }
 
+    DataBus estimatedPowerBus;
+    publishAdditionalSignals(estimatedPowerBus);
+    CSVLogger estimatedPowerLogger(&storage, estimatedPowerBus);
+    const timeData estimatedStart(2026, 1, 1, 12, 1, 0);
+    estimatedPowerLogger.startLogging(estimatedStart);
+    Trackpoint estimatedPoint{};
+    estimatedPoint.speed = 20;
+    estimatedPoint.power = 0;
+    estimatedPoint.distance = 1;
+    publishTrackpointSignals(estimatedPowerBus, estimatedPoint);
+    estimatedPowerLogger.addTrackpoint(estimatedPoint, estimatedStart);
+    estimatedPowerLogger.finaliseLogging();
+
+    const char* estimatedPath = "/20260101_120100.csv";
+    CsvLogParser estimatedParser(&storage);
+    if (!estimatedParser.open(&storage, estimatedPath)) {
+        std::printf("FAIL: could not open estimated-power CSV\n");
+        failures++;
+    } else {
+        while (estimatedParser.step()) {}
+        const RideStats& estimatedStats = estimatedParser.stats();
+        if (!estimatedStats.valid || estimatedStats.avgPower != 87 ||
+            estimatedStats.maxPower != 87) {
+            std::printf("FAIL: estimated-power fallback=%u/%u, expected 87/87\n",
+                        estimatedStats.avgPower, estimatedStats.maxPower);
+            failures++;
+        }
+        estimatedParser.close();
+    }
+    if (!storage.remove(estimatedPath)) {
+        std::printf("FAIL: could not remove estimated-power CSV\n");
+        failures++;
+    }
+
     const char* legacyPath = "/legacy_csv_smoke.csv";
     File32 legacyFile = storage.openFile(
         legacyPath, O_WRITE | O_CREAT | O_TRUNC);

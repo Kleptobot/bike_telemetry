@@ -36,8 +36,9 @@ public:
             saveWidget.setOnPress([this] () {
                 if (validateLayout()) {
                     std::vector<DisplayItem> layout;
-                    for (auto c : _displays)
-                        layout.push_back(c);
+                    layout.reserve(_displays.size());
+                    for (const DisplayItem& display : _displays)
+                        layout.push_back(display);
                     this->model.layout().update( {layout, _rows, _cols} );
                     emitAppEvent({AppEventType::SaveLayout,0});
                 }
@@ -54,35 +55,48 @@ public:
         _rows = constrain(l.rows, 2, 5);
         _cols = constrain(l.cols, 2, 5);
         _displays.clear();
+        const size_t cellCount = static_cast<size_t>(_rows) * _cols;
+        _displays.reserve(l.displays.size() < cellCount
+                              ? l.displays.size()
+                              : cellCount);
+        mode = WidgetEditMode::NONE;
+        subMode = WidgetSubMode::CHANGE_TYPE;
+        selectedIdx = -1;
         
-        for (const auto& disp : l.displays) {
+        for (const DisplayItem& disp : l.displays) {
             bool noIntersections = true;
-            for (const auto& other : _displays ) {
+            for (const DisplayItem& other : _displays) {
                 noIntersections &= !disp.intersects(other);
             }
             if (noIntersections && disp.isValidGeometry() && disp.insideGrid(_cols, _rows)) {
                 _displays.push_back(disp);
             }
         }
+
+        update(0.0f);
     }
 
     void update(float dt) override {
         grid.setCols(_cols);
         grid.setRows(_rows);
+        const size_t cellCount = static_cast<size_t>(_rows) * _cols;
+        if (_displays.capacity() < cellCount) {
+            _displays.reserve(cellCount);
+        }
 
-        gridHeight.setText(String(_rows));
-        gridWidth.setText(String(_cols));
-
-        grid.update();
+        if (_displayedRows != _rows) {
+            gridHeight.setText(String(_rows));
+            _displayedRows = _rows;
+        }
+        if (_displayedCols != _cols) {
+            gridWidth.setText(String(_cols));
+            _displayedCols = _cols;
+        }
 
         _cursorX = constrain(_cursorX, 0, _cols - 1);
         _cursorY = constrain(_cursorY, 0, _rows - 1);
+        grid.update();
         updateCursorPixelPos();
-
-        for (auto& disp : _displays) {
-            disp.setSize(grid.colPitch(), grid.rowPitch());
-            disp.setPos(grid.getX(), grid.getY(), grid.colPitch(), grid.rowPitch());
-        }
 
         gridWidth.setFocused(focusField == FocusField::Cols);
         gridHeight.setFocused(focusField == FocusField::Rows);
@@ -101,8 +115,22 @@ public:
         gridHeight.render();
         grid.render();
 
-        for (auto& disp : _displays) {
-            disp.widget.render();
+        for (size_t i = 0; i < _displays.size(); ++i) {
+            const DisplayItem& display = _displays[i];
+            _displayWidget.setRenderBounds(
+                grid.getX() + display.x0 * grid.colPitch(),
+                grid.getY() + display.y0 * grid.rowPitch(),
+                (display.x1 - display.x0) * grid.colPitch(),
+                (display.y1 - display.y0) * grid.rowPitch());
+            _displayWidget.setType(display.type);
+            const bool selected = static_cast<int>(i) == selectedIdx;
+            _displayWidget.setMode(selected ? subMode : WidgetSubMode::CHANGE_TYPE);
+            _displayWidget.setMenu(selected && mode == WidgetEditMode::SELECT);
+            _displayWidget.setInMode(
+                selected && (mode == WidgetEditMode::CHANGE_TYPE ||
+                             mode == WidgetEditMode::MOVE ||
+                             mode == WidgetEditMode::RESIZE));
+            _displayWidget.render();
         }
 
         // Redraw the focus highlight over the tiles: a tile sharing an edge
@@ -119,30 +147,9 @@ public:
 private:
     // Single-slot hint row (right of Back/Save, see onEnter).
     InputHintsWidget hints{170, 288, 1};
-    struct DisplayWidget : DisplayItem {
-        DisplayEditWidget   widget;
-
-        DisplayWidget () : widget(0,0){}
-        DisplayWidget (DisplayItem d) : widget(0,0) {
-            setType(d.type);
-            x0 = d.x0; y0 = d.y0; x1 = d.x1; y1 = d.y1;
-        }
-
-        void setSize(int colPitch, int rowPitch) {
-            widget.setSize((x1-x0) * colPitch, (y1-y0) * rowPitch);
-        }
-
-        void setPos(int x, int y, int colPitch, int rowPitch) {
-            widget.setPosition(x + x0 * colPitch, y + y0 * rowPitch);
-        }
-
-        void setType(Topic t) { DisplayItem::type = t; widget.setType(t); }
-
-        bool contains(int x, int y) {
-            return (x0 <= x && x < x1) && (y0 <= y && y < y1);
-        }
-    };
+    DisplayEditWidget _displayWidget{0, 0};
     uint8_t _rows = 2, _cols = 2;
+    uint8_t _displayedRows = 2, _displayedCols = 2;
 
     SelectableTextWidget gridWidthLabel;
     SelectableTextWidget gridWidth;
@@ -159,7 +166,7 @@ private:
     enum class FocusField { Cols, Rows, Grid, Back, Save };
     FocusField focusField = FocusField::Cols;
 
-    std::vector<DisplayWidget> _displays;
+    std::vector<DisplayItem> _displays;
 
     WidgetEditMode mode = WidgetEditMode::NONE;
     WidgetSubMode subMode = WidgetSubMode::CHANGE_TYPE;

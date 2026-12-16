@@ -1,10 +1,6 @@
 #include "DisplayEditScreen.hpp"
 
 void DisplayEditScreen::returnToSelectMenu() {
-    if (selectedIdx >= 0) {
-        _displays[selectedIdx].widget.setInMode(false);
-        _displays[selectedIdx].widget.setMenu(true);
-    }
     mode = WidgetEditMode::SELECT;
 }
 
@@ -55,29 +51,20 @@ void DisplayEditScreen::handleInput(physIO input) {
                 if (selectedIdx < 0) {
                     createItemAtCursor();
                     mode = WidgetEditMode::CHANGE_TYPE;
-                    _displays[selectedIdx].widget.setMode(WidgetSubMode::CHANGE_TYPE);
-                    _displays[selectedIdx].widget.setInMode(true);
                 } else {
                     mode = WidgetEditMode::SELECT;
                     subMode = WidgetSubMode::CHANGE_TYPE;
                     cursor.setVisible(false);
-                    _displays[selectedIdx].widget.invalidate();
-                    _displays[selectedIdx].widget.setMode(subMode);
-                    _displays[selectedIdx].widget.setMenu(true);
                 }
             }
             break;
         
         case WidgetEditMode::SELECT:
-            if (input.Left.press)  { --subMode; _displays[selectedIdx].widget.setMode(subMode); }
-            if (input.Right.press) { ++subMode; _displays[selectedIdx].widget.setMode(subMode); }
+            if (input.Left.press)  --subMode;
+            if (input.Right.press) ++subMode;
             if (input.Select.press) {
                 switch (subMode) {
                     case WidgetSubMode::DONE:
-                        _displays[selectedIdx].widget.setMenu(false);
-                        // setMode(DONE) changed the label to "Done" - reset
-                        // the mode so the tile shows its signal name again.
-                        _displays[selectedIdx].widget.setMode(WidgetSubMode::CHANGE_TYPE);
                         selectedIdx = -1;
                         subMode = WidgetSubMode::CHANGE_TYPE;
                         mode = WidgetEditMode::FOCUS;
@@ -90,18 +77,12 @@ void DisplayEditScreen::handleInput(physIO input) {
                         cursor.setVisible(true);
                         break;
                     case WidgetSubMode::CHANGE_TYPE:
-                        _displays[selectedIdx].widget.setMenu(false);
-                        _displays[selectedIdx].widget.setInMode(true);
                         mode = WidgetEditMode::CHANGE_TYPE;
                         break;
                     case WidgetSubMode::MOVE:
-                        _displays[selectedIdx].widget.setMenu(false);
-                        _displays[selectedIdx].widget.setInMode(true);
                         mode = WidgetEditMode::MOVE;
                         break;
                     case WidgetSubMode::RESIZE:
-                        _displays[selectedIdx].widget.setMenu(false);
-                        _displays[selectedIdx].widget.setInMode(true);
                         mode = WidgetEditMode::RESIZE;
                         break;
                 }
@@ -111,49 +92,63 @@ void DisplayEditScreen::handleInput(physIO input) {
         case WidgetEditMode::CHANGE_TYPE:
             if (selectedIdx >= 0) {
                 if (input.Up.press)
-                    _displays[selectedIdx].setType(nextDisplayTopic(_displays[selectedIdx].type));
+                    _displays[selectedIdx].type =
+                        nextDisplayTopic(_displays[selectedIdx].type);
                 if (input.Down.press)
-                    _displays[selectedIdx].setType(previousDisplayTopic(_displays[selectedIdx].type));
+                    _displays[selectedIdx].type =
+                        previousDisplayTopic(_displays[selectedIdx].type);
             }
             if (input.Select.press) returnToSelectMenu();
             break;
 
         case WidgetEditMode::MOVE:
             if (selectedIdx >= 0) {
+                bool changed = false;
                 if (input.Up.press && upClear(_displays[selectedIdx])) {
                     _displays[selectedIdx].y0 -= 1;
                     _displays[selectedIdx].y1 -= 1;
+                    changed = true;
                 }
                 if (input.Down.press && downClear(_displays[selectedIdx])) {
                     _displays[selectedIdx].y0 += 1;
                     _displays[selectedIdx].y1 += 1;
+                    changed = true;
                 }
                 if (input.Left.press && leftClear(_displays[selectedIdx])) {
                     _displays[selectedIdx].x0 -= 1;
                     _displays[selectedIdx].x1 -= 1;
+                    changed = true;
                 }
                 if (input.Right.press && rightClear(_displays[selectedIdx])) {
                     _displays[selectedIdx].x0 += 1;
                     _displays[selectedIdx].x1 += 1;
+                    changed = true;
                 }
+                if (changed) grid.invalidate();
             }
             if (input.Select.press) returnToSelectMenu();
             break;
 
         case WidgetEditMode::RESIZE:
             if (selectedIdx >= 0) {
+                bool changed = false;
                 if (input.Up.press && upClear(_displays[selectedIdx])) {
                     _displays[selectedIdx].y0 -= 1;
+                    changed = true;
                 }
                 if (input.Down.press && downClear(_displays[selectedIdx])) {
                     _displays[selectedIdx].y1 += 1;
+                    changed = true;
                 }
                 if (input.Left.press && leftClear(_displays[selectedIdx])) {
                     _displays[selectedIdx].x0 -= 1;
+                    changed = true;
                 }
                 if (input.Right.press && rightClear(_displays[selectedIdx])) {
                     _displays[selectedIdx].x1 += 1;
+                    changed = true;
                 }
+                if (changed) grid.invalidate();
             }
             if (input.Select.press) returnToSelectMenu();
             break;
@@ -299,7 +294,11 @@ void DisplayEditScreen::cursorRight() {
 
 int DisplayEditScreen::itemAt(uint8_t x, uint8_t y) {
     for (size_t i = 0; i < _displays.size(); i++) {
-        if (_displays[i].contains(x, y)) return (int)i;
+        const DisplayItem& display = _displays[i];
+        if (display.x0 <= x && x < display.x1 &&
+            display.y0 <= y && y < display.y1) {
+            return static_cast<int>(i);
+        }
     }
     return -1;
 }
@@ -309,18 +308,15 @@ int DisplayEditScreen::itemAtCursor() {
 }
 
 void DisplayEditScreen::createItemAtCursor() {
-    DisplayWidget item;
-    
+    DisplayItem item;
+    item.type = Topic::EstimatedSpeed;
     item.x0 = _cursorX;
     item.x1 = _cursorX + 1;
     item.y0 = _cursorY;
     item.y1 = _cursorY + 1;
 
-    item.setType(Topic::EstimatedSpeed);
-    item.widget.setMode(WidgetSubMode::CHANGE_TYPE);
-
     _displays.push_back(item);
-    selectedIdx = (int)_displays.size() - 1;
+    selectedIdx = static_cast<int>(_displays.size()) - 1;
 }
 
 void DisplayEditScreen::deleteSelected() {

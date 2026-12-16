@@ -30,7 +30,6 @@ public:
     bool startLogging(const timeData& currentTime) override;
     bool addTrackpoint(const Trackpoint& tp, const timeData& currentTime) override;
     bool newLap(const timeData& currentTime) override;
-    bool finaliseLogging() override;
  
     const timeDuration elapsed_Total() const override { return _currentTime - _startTime; }
     // laps.back() on an empty vector is undefined behaviour. It is empty
@@ -43,6 +42,7 @@ public:
  
 private:
     FitWriter _writer;   // _startTime/_currentTime inherited from ILogger
+    bool doFinaliseLogging() override;
  
     double _lastDistanceM = 0;   // most recent cumulative distance seen (from Trackpoint::distance)
     double _lapStartDistanceM = 0; // cumulative distance at the start of the current lap,

@@ -88,6 +88,7 @@ FW_SRCS := \
   $(ROOT)/src/HAL/SDCard.cpp \
   $(ROOT)/src/HAL/button.cpp \
   $(ROOT)/src/HAL/Bluetooth/BluetoothSystem.cpp \
+  $(ROOT)/src/HAL/Bluetooth/BluetoothDiagnostics.cpp \
   $(ROOT)/src/HAL/Bluetooth/BT_Device.cpp \
   $(ROOT)/src/HAL/Bluetooth/csc.cpp \
   $(ROOT)/src/HAL/Bluetooth/cps.cpp \
@@ -99,7 +100,6 @@ FW_SRCS := \
   $(ROOT)/src/Loggers/TcxLogParser.cpp \
   $(ROOT)/src/Loggers/CSVLogger.cpp \
   $(ROOT)/src/Loggers/CsvLogParser.cpp \
-  $(ROOT)/src/Map/TileLoader.cpp \
   $(ROOT)/src/ui/UIManager.cpp \
   $(ROOT)/src/ui/Screens/BikeStatsScreen.cpp \
   $(ROOT)/src/ui/Screens/BiometricsScreen.cpp \
@@ -110,7 +110,6 @@ FW_SRCS := \
   $(ROOT)/src/ui/Screens/TimeEditScreen.cpp \
   $(ROOT)/src/ui/Widgets/DateWidget.cpp \
   $(ROOT)/src/ui/Widgets/DurationWidget.cpp \
-  $(ROOT)/src/ui/Widgets/MapWidget.cpp \
   $(ROOT)/src/ui/Widgets/SelectableText.cpp \
   $(ROOT)/src/ui/Widgets/SelectableTextIcon.cpp \
   $(ROOT)/src/ui/Widgets/TimeWidget.cpp

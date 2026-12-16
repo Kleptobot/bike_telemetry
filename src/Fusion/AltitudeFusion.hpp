@@ -20,11 +20,10 @@ class AltitudeFusion {
     float lastBaroAltitudeM = 0.0f;
     bool hasLastBaroAltitude = false;
 
-    // Complementary vertical-motion state. Accelerometer values are specific
-    // force in sensor frame, in g. A low-pass gravity estimate supplies the
-    // direction of world vertical; subtracting it leaves the linear
-    // acceleration along that direction. Barometric velocity supplies the
-    // slow bias correction needed to keep the IMU velocity bounded.
+    // IMU vertical-motion state. Accelerometer values are specific force in
+    // sensor frame, in g. A low-pass estimate of the resting specific force
+    // supplies the vertical direction; barometer/GPS remain the absolute
+    // altitude reference.
     float gravityX = 0.0f, gravityY = 0.0f, gravityZ = 0.0f;
     bool imuGravityValid = false;
     float imuVerticalAccelMs2 = 0.0f;
@@ -34,6 +33,7 @@ class AltitudeFusion {
     static constexpr float IMU_GRAVITY_CUTOFF_HZ = 2.0f;
     static constexpr float IMU_ACCEL_CUTOFF_HZ = 2.0f;
     static constexpr float IMU_VEL_CORRECTION_TAU_S = 2.0f;
+    static constexpr float IMU_ALTITUDE_CORRECTION_TAU_S = 2.0f;
 
     // -- P0 calibration state --
     float P0_local = STANDARD_SEA_LEVEL_PA;

@@ -1,5 +1,6 @@
 #include <iterator>
 #include "csc.hpp"
+#include "BluetoothDiagnostics.hpp"
 
 std::vector<csc*> csc::_cscDevices;
 uint32_t csc::_nextSourceId = 0;
@@ -37,77 +38,84 @@ void csc::begin() {
   return;
 };
 
-void csc::discover(uint16_t conn_handle) {
-  // If csc is not found, disconnect and return
-  if (csc_serv.discover(conn_handle) )
-  {
-    _conn_handle = conn_handle;
-    Serial.println("Found CSC");
+bool csc::discover(uint16_t conn_handle) {
+  b_speed_present = false;
+  b_cadence_present = false;
+  _hasWheelSample = false;
+  _hasCrankSample = false;
+  _hasNotification = false;
+  _hasDiagNotification = false;
+  _lastNotificationMs = 0;
+  _lastDiagNotificationMs = 0;
+  _wheelResync = true;
+  _crankResync = true;
 
-    if ( !csc_meas.discover() )
-    {
-      // Measurement chr is mandatory, if it is not found (valid), then disconnect
-      return;
-    }
-
-    if ( csc_feat.discover() )
-    {
-      // Read 8-bit BSLC value from peripheral
-      
-      u32_WheelCount_Prev = 0;
-      u16_SpeedEvt_Prev = 0;
-      u16_CrankCount_Prev = 0;
-      u16_CrankEvt_Prev = 0;
-      u16_SpeedEvt_Last = 0;
-      u16_CrankEvt_Last = 0;
-      millis_at_spd_evt = 0;
-      millis_at_cad_evt = 0;
-      _hasWheelSample = false;
-      _hasCrankSample = false;
-      _wheelResync = true;
-      _crankResync = true;
-      _disconnected = false;
-
-      u8_feature = csc_feat.read8();
-      b_speed_present = ((u8_feature & 0x01) == 1);
-      b_cadence_present = ((u8_feature & 0x02) == 2);
-    }
-    
-    if ( csc_loc.discover() )
-    {
-      // Read 8-bit BSLC value from peripheral
-      u8_location = csc_loc.read8();
-    }
-
-    // Reaching here means we are ready to go, let's enable notification on measurement chr
-    if ( csc_meas.enableNotify() )
-    {
-      Serial.println("Ready to receive CSC Measurement value");
-    }else{
-      Serial.println("Couldn't enable notify for CSC Measurement");
-    }
-    if(bat_serv.discover(conn_handle))
-    {
-      Serial.println("Found bat");
-      
-      if (bat_meas.discover() )
-      {
-        u8_Batt = bat_meas.read8();
-        //Serial.print("Batt: "); Serial.println(u8_batt);
-      }
-      if ( bat_meas.enableNotify() )
-      {
-        Serial.println("Ready to receive BAT Measurement value");
-      }else
-      {
-        Serial.println("Couldn't enable notify for BAT Measurement");
-      }
-    }
-  }else{
-    Bluefruit.disconnect(conn_handle);
-    Serial.println("Found NONE");
+  const bool serviceFound = csc_serv.discover(conn_handle);
+  BluetoothDiagnostics::recordFromBle(
+      BluetoothDiagCode::CscService, MAC, static_cast<uint8_t>(bt_type),
+      conn_handle, serviceFound ? 1u : 0u);
+  if (!serviceFound) {
+    Serial.println("CSC service not found");
+    return false;
   }
-  return;
+  _conn_handle = conn_handle;
+  Serial.println("Found CSC");
+
+  const bool measurementFound = csc_meas.discover();
+  BluetoothDiagnostics::recordFromBle(
+      BluetoothDiagCode::CscMeasurement, MAC,
+      static_cast<uint8_t>(bt_type), conn_handle,
+      measurementFound ? 1u : 0u);
+  if (!measurementFound) {
+    Serial.println("CSC Measurement characteristic not found");
+    return false;
+  }
+
+  const bool featureFound = csc_feat.discover();
+  if (featureFound) {
+    u32_WheelCount_Prev = 0;
+    u16_SpeedEvt_Prev = 0;
+    u16_CrankCount_Prev = 0;
+    u16_CrankEvt_Prev = 0;
+    u16_SpeedEvt_Last = 0;
+    u16_CrankEvt_Last = 0;
+    millis_at_spd_evt = 0;
+    millis_at_cad_evt = 0;
+
+    u8_feature = csc_feat.read8();
+    b_speed_present = ((u8_feature & 0x01) == 1);
+    b_cadence_present = ((u8_feature & 0x02) == 2);
+  } else {
+    BluetoothDiagnostics::recordFromBle(
+        BluetoothDiagCode::CscFeature, MAC, static_cast<uint8_t>(bt_type),
+        conn_handle, 0, u8_feature, 0);
+    Serial.println("CSC Feature characteristic not found");
+    return false;
+  }
+  BluetoothDiagnostics::recordFromBle(
+      BluetoothDiagCode::CscFeature, MAC, static_cast<uint8_t>(bt_type),
+      conn_handle, 1, u8_feature, b_cadence_present ? 1u : 0u);
+
+  if (csc_loc.discover()) {
+    u8_location = csc_loc.read8();
+  }
+
+  const bool notifyEnabled = csc_meas.enableNotify();
+  BluetoothDiagnostics::recordFromBle(
+      BluetoothDiagCode::CscNotifyEnable, MAC,
+      static_cast<uint8_t>(bt_type), conn_handle,
+      notifyEnabled ? 1u : 0u);
+  if (!notifyEnabled) {
+    Serial.println("Couldn't enable notify for CSC Measurement");
+    return false;
+  }
+  Serial.println("Ready to receive CSC Measurement value");
+
+  if (bat_serv.discover(conn_handle) && bat_meas.discover()) {
+    u8_Batt = bat_meas.read8();
+    bat_meas.enableNotify();
+  }
+  return true;
 }
 
 bool csc::discovered() {
@@ -124,16 +132,30 @@ void csc::csc_notify(BLEClientCharacteristic* chr, uint8_t* data, uint16_t len) 
   // The payload comes from the remote sensor, so every field must be bounds
   // checked against len before it is read. A short or malformed notification
   // previously read past the end of the buffer.
-  if (len < 1) return;
+  if (len < 1) {
+    BluetoothDiagnostics::recordFromBle(
+        BluetoothDiagCode::CscMalformed, MAC,
+        static_cast<uint8_t>(bt_type), _conn_handle, 0, len, 1);
+    return;
+  }
+
+  const uint32_t receivedAt = millis();
+  _hasNotification = true;
+  _lastNotificationMs = receivedAt;
 
   if ((data[0] & 0x01) ==1) {
-    if (len < offset + 6u) return;      // uint32 revolutions + uint16 event time
+    if (len < offset + 6u) {
+      BluetoothDiagnostics::recordFromBle(
+          BluetoothDiagCode::CscMalformed, MAC,
+          static_cast<uint8_t>(bt_type), _conn_handle, data[0], len,
+          offset + 6u);
+      return;
+    }
     memcpy(&u32_WheelCount, data+offset, 4);
     offset += 4;
     memcpy(&u16_SpeedEvt, data+offset, 2);
     offset += 2;
 
-    const uint32_t receivedAt = millis();
     _hasWheelSample = true;
     if (_wheelResync) {
       u16_SpeedEvt_Prev=u16_SpeedEvt;
@@ -156,13 +178,18 @@ void csc::csc_notify(BLEClientCharacteristic* chr, uint8_t* data, uint16_t len) 
     }
   }
   if ((data[0] & 0x02) == 2) {
-    if (len < offset + 4u) return;      // uint16 revolutions + uint16 event time
+    if (len < offset + 4u) {
+      BluetoothDiagnostics::recordFromBle(
+          BluetoothDiagCode::CscMalformed, MAC,
+          static_cast<uint8_t>(bt_type), _conn_handle, data[0], len,
+          offset + 4u);
+      return;
+    }
     memcpy(&u16_CrankCount, data+offset, 2);
     offset += 2;
     memcpy(&u16_CrankEvt, data+offset, 2);
     offset += 2;
 
-    const uint32_t receivedAt = millis();
     _hasCrankSample = true;
     if (_crankResync) {
       u16_CrankEvt_Prev = u16_CrankEvt;
@@ -182,6 +209,17 @@ void csc::csc_notify(BLEClientCharacteristic* chr, uint8_t* data, uint16_t len) 
         millis_at_cad_evt = receivedAt;
       }
     }
+  }
+
+  if (!_hasDiagNotification ||
+      receivedAt - _lastDiagNotificationMs >= 5000) {
+    BluetoothDiagnostics::recordFromBle(
+        BluetoothDiagCode::CscNotification, MAC,
+        static_cast<uint8_t>(bt_type), _conn_handle, data[0],
+        _hasCrankSample ? u16_CrankCount_Prev : 0xFFFFFFFFu,
+        _hasCrankSample ? u16_CrankEvt_Prev : 0xFFFFFFFFu);
+    _lastDiagNotificationMs = receivedAt;
+    _hasDiagNotification = true;
   }
 }
 
@@ -204,13 +242,11 @@ const csc* csc::latestCrankSource() {
 }
 
 void csc::disconnect(uint16_t conn_handle, uint8_t reason) {
-  (void) conn_handle;
-  (void) reason;
-
   b_speed_present = false;
   b_cadence_present = false;
   _hasWheelSample = false;
   _hasCrankSample = false;
+  _hasNotification = false;
   _wheelResync = true;
   _crankResync = true;
   Serial.println("CSC Disconnected");

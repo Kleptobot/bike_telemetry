@@ -5,54 +5,111 @@ float FusionEngine::updateEventRate(const EventCount& event,
                                     EventRateState& state,
                                     uint32_t nowMs,
                                     uint32_t staleTimeoutMs,
+                                    float filterAlpha,
+                                    uint32_t decayMarginMs,
+                                    uint32_t decayDurationMs,
                                     bool& valid) {
     valid = false;
     if (!event.valid || event.sourceId == 0) {
         state = EventRateState{};
         return 0.0f;
     }
+    if (staleTimeoutMs > EventRateState::MAX_STALE_TIMEOUT_MS)
+        staleTimeoutMs = EventRateState::MAX_STALE_TIMEOUT_MS;
 
     if (!state.hasBaseline || state.sourceId != event.sourceId) {
         state = EventRateState{};
-        state.sourceId = event.sourceId;
-        state.previousCounter = event.counter;
-        state.previousEventTime = event.evtTime1024;
-        state.lastEventMs = event.tsMs;
-        state.hasBaseline = true;
-    } else if (event.counter != state.previousCounter ||
-               event.evtTime1024 != state.previousEventTime) {
-        state.revolutionDelta = event.counter - state.previousCounter;
-        state.eventTimeDelta =
-            (uint16_t)(event.evtTime1024 - state.previousEventTime);
-        state.previousCounter = event.counter;
-        state.previousEventTime = event.evtTime1024;
-        state.lastEventMs = event.tsMs;
-        state.hasRate = state.eventTimeDelta > 0;
+        state.sourceId       = event.sourceId;
+        state.histCounter[0] = event.counter;
+        state.histTime[0]    = 0;                   // arbitrary origin
+        state.lastRawTime    = event.evtTime1024;
+        state.histCount      = 1;
+        state.lastEventMs    = event.tsMs;
+        state.hasBaseline    = true;
+    } else {
+        const bool counterMoved = event.counter     != state.histCounter[0];
+        const bool timeMoved    = event.evtTime1024 != state.lastRawTime;
+
+        if (counterMoved && timeMoved) {
+            // Unwrap: a single interval is < 64 s (guaranteed by the stale
+            // clamp above), so the 16-bit difference is exact; accumulate
+            // it into 32 bits so window subtraction can never wrap.
+            const uint16_t stepTicks =
+                (uint16_t)(event.evtTime1024 - state.lastRawTime);
+            const uint32_t unwrapped = state.histTime[0] + stepTicks;
+            state.lastRawTime = event.evtTime1024;
+
+            for (int i = EventRateState::HIST - 1; i > 0; --i) {
+                state.histCounter[i] = state.histCounter[i - 1];
+                state.histTime[i]    = state.histTime[i - 1];
+            }
+            state.histCounter[0] = event.counter;
+            state.histTime[0]    = unwrapped;
+            if (state.histCount < EventRateState::HIST) state.histCount++;
+            state.lastEventMs = event.tsMs;
+
+            // Cap the window's span; keep at least two events so a rate
+            // always exists. At low cadence this naturally shrinks to a
+            // single interval instead of averaging across many seconds.
+            while (state.histCount > 2 &&
+                   state.histTime[0] - state.histTime[state.histCount - 1] >
+                       EventRateState::MAX_WINDOW_TICKS) {
+                state.histCount--;
+            }
+
+            if (state.histCount >= 2) {
+                const uint32_t lastTicks = state.histTime[0] - state.histTime[1];
+                state.lastIntervalMs = (uint32_t)(lastTicks * (1000.0f / 1024.0f));
+
+                const uint8_t  oldest = state.histCount - 1;
+                const uint32_t revs   = state.histCounter[0] - state.histCounter[oldest];
+                const uint32_t ticks  = state.histTime[0]    - state.histTime[oldest];
+
+                if (revs > 0 && ticks > 0) {
+                    const float raw = 61440.0f * (float)revs / (float)ticks;
+                    state.filteredRpm = state.hasRate
+                        ? state.filteredRpm + filterAlpha * (raw - state.filteredRpm)
+                        : raw;
+                    state.hasRate = true;
+                }
+            }
+        }
     }
 
-    const int32_t signedAgeMs = (int32_t)(nowMs - state.lastEventMs);
-    if (signedAgeMs > (int32_t)staleTimeoutMs) {
+    // --- Staleness / decay: unchanged from the previous version -----------
+    int32_t ageMs = (int32_t)(nowMs - state.lastEventMs);
+    if (ageMs < 0) ageMs = 0;
+
+    if ((uint32_t)ageMs > staleTimeoutMs) {
+        state.fresh       = false;
         state.filteredRpm = 0.0f;
+        state.hasRate     = false;
+        state.histCount   = 0;
         return 0.0f;
     }
 
     valid = true;
-    if (!state.hasRate || state.eventTimeDelta == 0) return 0.0f;
+    state.fresh = false;
+    if (!state.hasRate) return 0.0f;
 
-    const uint32_t elapsedSinceEvent = signedAgeMs > 0
-        ? (uint32_t)signedAgeMs : 0;
-    const float expectedIntervalMs =
-        (float)state.eventTimeDelta * (1000.0f / 1024.0f);
-    float adjustedEventTime = (float)state.eventTimeDelta;
-    if ((float)elapsedSinceEvent > expectedIntervalMs) {
-        adjustedEventTime +=
-            ((float)elapsedSinceEvent - expectedIntervalMs) * 1.024f;
+    // Decay begins once the gap exceeds the last interval plus a margin for
+    // notification-arrival jitter, then ramps to zero over decayDurationMs.
+    const uint32_t decayStartMs =
+        state.lastIntervalMs + state.lastIntervalMs / 2 + decayMarginMs;
+    if ((uint32_t)ageMs > decayStartMs) {
+        const uint32_t into = (uint32_t)ageMs - decayStartMs;
+        if (into >= decayDurationMs) {
+            // Fully decayed: drop the filter and window so the first event
+            // after the stop is only a baseline, not a rate over the whole gap.
+            state.filteredRpm = 0.0f;
+            state.hasRate     = false;
+            state.histCount   = 0;
+            return 0.0f;
+        }
+        const float scale = 1.0f - (float)into / (float)decayDurationMs;
+        return state.filteredRpm * scale;
     }
-
-    const float estimatedRpm = adjustedEventTime > 0.0f
-        ? 61440.0f * (float)state.revolutionDelta / adjustedEventTime
-        : 0.0f;
-    state.filteredRpm += 0.01f * (estimatedRpm - state.filteredRpm);
+    state.fresh = true;
     return state.filteredRpm;
 }
 
@@ -167,8 +224,11 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     // --- Stage 6: wheel and best-available speed -------------------------------
     _out.speedKmh = 0.0f;
     _out.wheelRpm = updateEventRate(f.wheelRevs, _wheelRate, f.tickStartMs,
-                                    CSC_WHEEL_STALE_TIMEOUT_MS,
-                                    _out.wheelRevsValid);
+                                CSC_WHEEL_STALE_TIMEOUT_MS,
+                                0.4f,
+                                300,    // margin ms
+                                400,    // decay duration ms
+                                _out.wheelRevsValid);
     _out.wheelRpmValid = _out.wheelRevsValid;
     _out.wheelSpeedKmh = 0.0f;
     // Treat a zero circumference as "no wheel data" rather than computing a
@@ -210,8 +270,11 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     // --- Stage 8: cadence ------------------------------------------------------
     // Derive cadence from the crank counter and its native 1/1024 s event clock.
     _out.cadenceRpm = updateEventRate(f.crankRevs, _crankRate, f.tickStartMs,
-                                      CSC_CRANK_STALE_TIMEOUT_MS,
-                                      _out.crankRevsValid);
+                                  CSC_CRANK_STALE_TIMEOUT_MS,
+                                  0.4f,
+                                  1000,   // margin ms
+                                  500,    // decay duration ms
+                                  _out.crankRevsValid);
     _out.cadenceValid = _out.crankRevsValid;
 
     // --- Stage 9: gear ratio ---------------------------------------------------
@@ -220,6 +283,7 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     _out.gearRatioValid = false;
     _out.gearRatio = 0.0f;
     if (_out.wheelRpmValid && _out.cadenceValid &&
+        _wheelRate.fresh && _crankRate.fresh &&
         _out.cadenceRpm >= GEAR_RATIO_MIN_CADENCE_RPM) {
         _out.gearRatio = _out.wheelRpm / _out.cadenceRpm;
         _out.gearRatioValid = true;
@@ -288,9 +352,17 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     _out.totalDescentM = _totalDescentM;
 
     // --- Stage 14: coasting detection ------------------------------------------
-    // Coasting = moving but not pedalling (low power, adequate speed).
-    _out.coasting = (_out.speedKmh >= COASTING_MIN_SPEED_KMH) &&
-                     (!f.powerWatts.live || f.powerWatts.value <= COASTING_MAX_POWER_W);
+    // A live power meter provides the direct coasting indication. Without
+    // one, a crank sensor is safer than treating every moving sample as coast.
+    if (_out.speedKmh >= COASTING_MIN_SPEED_KMH) {
+        if (f.powerWatts.live) {
+            _out.coasting = f.powerWatts.value <= COASTING_MAX_POWER_W;
+        } else {
+            _out.coasting = !_out.cadenceValid || _out.cadenceRpm < 10.0f;
+        }
+    } else {
+        _out.coasting = false;
+    }
 
     // --- Stage 14b: fitness channels (calories, zones, NP/IF/TSS) --------------
     // Runs after the power stages so it can pick between the power meter and
@@ -355,25 +427,65 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     // each cassette/chainring position is a new reference, not a drift.
     {
         bool shifted = false;
-        if (_out.gearRatioValid) {
+        const uint32_t now = f.tickStartMs;
+
+        // A different sensor means the old ratio isn't comparable: re-anchor silently.
+        if (_wheelRate.sourceId != _gearWheelSrc ||
+            _crankRate.sourceId != _gearCrankSrc) {
+            _gearWheelSrc = _wheelRate.sourceId;
+            _gearCrankSrc = _crankRate.sourceId;
+            _hasStableGear    = false;
+            _hasGearCandidate = false;
+        }
+
+        // Sample only when the crank is really driving the wheel. Coasting,
+        // soft-pedalling (power meter) and decaying estimates are excluded.
+        const bool driven =
+            !_out.coasting &&
+            !(f.powerWatts.live && f.powerWatts.value < GEAR_SHIFT_MIN_POWER_W);
+        const bool sampleOk =
+            _out.gearRatioValid && driven &&
+            _out.cadenceRpm >= GEAR_SHIFT_MIN_CADENCE_RPM &&
+            _out.wheelRpm   >= GEAR_SHIFT_MIN_WHEEL_RPM;
+
+        if (!sampleOk) {
+            // Hold time must be continuous: a gap restarts the candidate.
+            // _stableGear is kept, so a shift made while coasting is still
+            // detected once pedalling resumes.
+            _hasGearCandidate = false;
+        } else {
+            const float r = _out.gearRatio;
             if (!_hasStableGear) {
-                _stableGear = _out.gearRatio;
+                _stableGear = r;
                 _hasStableGear = true;
-                _shiftConfirmTicks = 0;
-            } else if (fabsf(_out.gearRatio - _stableGear) >= GEAR_SHIFT_DELTA) {
-                if (++_shiftConfirmTicks >= GEAR_SHIFT_CONFIRM_TICKS) {
-                    _stableGear = _out.gearRatio;
-                    _shiftConfirmTicks = 0;
+                _hasGearCandidate = false;
+            } else {
+                const float dev = fabsf(r - _stableGear) / _stableGear;
+                if (dev < GEAR_SHIFT_REL_BAND) {
+                    // Inside the held gear's band: trim the reference very
+                    // slowly (time-based) and drop any candidate.
+                    if (dtSec > 0.0f)
+                        _stableGear += (dtSec / GEAR_FOLLOW_TAU_S) * (r - _stableGear);
+                    _hasGearCandidate = false;
+                } else if (!_hasGearCandidate ||
+                           fabsf(r - _gearCandidate) / _gearCandidate > GEAR_CANDIDATE_BAND) {
+                    // Outside the band but not yet settled: (re)start the timer here.
+                    _gearCandidate = r;
+                    _gearCandidateSinceMs = now;
+                    _hasGearCandidate = true;
+                } else if (now - _gearCandidateSinceMs >= GEAR_SHIFT_HOLD_MS &&
+                           (_shiftCount == 0 ||
+                            now - _lastShiftMs >= GEAR_SHIFT_MIN_INTERVAL_MS)) {
+                    _stableGear = r;
+                    _hasGearCandidate = false;
+                    _lastShiftMs = now;
                     _shiftCount++;
                     shifted = true;
                 }
-            } else {
-                _stableGear = _out.gearRatio;
-                _shiftConfirmTicks = 0;
             }
         }
         _out.gearShifted = shifted;
-        _out.shiftCount = _shiftCount;
+        _out.shiftCount  = _shiftCount;
     }
 
     // --- Stage 15: independent GPS and wheel distance estimates ---------------

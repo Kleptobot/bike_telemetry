@@ -33,7 +33,9 @@ class HAL {
         }
 
         _lastStorageInitAttemptMs = millis();
-        storageSystem.init(date);
+        if (storageSystem.init(date)) {
+            bluetoothSystem.resumeDiagnostics();
+        }
     }
 
     void sleep();
@@ -47,6 +49,7 @@ class HAL {
     bool SDMounted() const { return storageSystem.isMounted(); };
     void unMountSD() {
         _storageRetryEnabled = false;
+        bluetoothSystem.closeDiagnostics();
         storageSystem.unMount();
     }
 

@@ -13,6 +13,7 @@
 #include "cps.hpp"
 #include "HAL/BluetoothInterface.hpp"
 #include "HAL/StorageInterface.hpp"
+#include "BluetoothDiagnostics.hpp"
 #include "SpscRing.hpp"
 
 /**
@@ -24,7 +25,7 @@
 */
 class BluetoothSystem {
     public:
-    using DeviceListCallback = std::function<void(std::vector<BluetoothDevice> devices)>;
+    using DeviceListCallback = std::function<void(const std::vector<BluetoothDevice>& devices)>;
 
     /**
     * initialises the bluetooth system
@@ -63,7 +64,9 @@ class BluetoothSystem {
     * Sets the bluetooth system mode
     * @param mode Enum state to set as the new state
     */
-    static void setMode(E_Type_BT_Mode mode) { _mode = mode; }
+    static void setMode(E_Type_BT_Mode mode);
+    static void closeDiagnostics() { BluetoothDiagnostics::pause(); }
+    static void resumeDiagnostics() { BluetoothDiagnostics::resume(); }
 
     /**
     * Load devices from file
@@ -92,10 +95,10 @@ class BluetoothSystem {
     private:
     static std::vector<BluetoothDevice> deviceList;
     static E_Type_BT_Mode _mode, _mode_prev;
-    static MacAddress toConnectMAC;
     static DeviceListCallback deviceListCallback;
     static IStorage* _storage;
     static uint32_t lastBatUpdate;
+    static uint32_t lastDiagSnapshotMs;
 
     // --- BLE task -> main loop hand-off (see SpscRing.hpp) --------------
     //

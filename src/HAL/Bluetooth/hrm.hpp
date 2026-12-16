@@ -56,7 +56,7 @@ public:
 
     void begin();
 
-    void discover(uint16_t conn_handle);
+    bool discover(uint16_t conn_handle) override;
 
     void hrm_notify(BLEClientCharacteristic* chr, uint8_t* data, uint16_t len);
     

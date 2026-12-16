@@ -72,6 +72,12 @@ bool CSVLogger::writeHeader() {
         return false;
     }
     file.print("time");
+    file.print(",");
+    file.print("elapsed_total");
+    file.print(",");
+    file.print("elapsed_lap");
+    file.print(",");
+    file.print("laps");
     for (const TopicMetadata& info : kTopicMetadata) {
         file.print(",");
         file.print(info.csvName);
@@ -97,6 +103,12 @@ bool CSVLogger::addTrackpoint(const Trackpoint& tp, const timeData& currentTime)
         return false;
     }
     file.print(currentTime.toString());
+    file.print(",");
+    file.print(elapsedString_Total());
+    file.print(",");
+    file.print(elapsedString_Lap());
+    file.print(",");
+    file.print(laps.size());
     for (const TopicMetadata& info : kTopicMetadata) {
         file.print(",");
         writeCsvValue(file, _bus, info);
@@ -129,7 +141,7 @@ bool CSVLogger::newLap(const timeData& currentTime) {
     return true;
 }
 
-bool CSVLogger::finaliseLogging() {
+bool CSVLogger::doFinaliseLogging() {
     if (!file.isOpen()) return false;
     const long elapsedSeconds = elapsed_Total().totalSeconds();
     file.print("#summary,1,");

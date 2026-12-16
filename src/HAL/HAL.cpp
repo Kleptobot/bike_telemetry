@@ -80,12 +80,15 @@ void HAL::init(timeData* date) {
     Wire.begin();
     Wire.setClock(100000); // 100kHz
     sensorSystem.init();
+     Serial.printf("[mem] Before BT: %lu B\n", dbgHeapUsed());
     bluetoothSystem.init(&storageSystem);
+    Serial.printf("[mem] After BT:  %lu B\n", dbgHeapUsed());
     for (int i=0; i<5; i++) {
         inputSystem.update(false);
         delay(50);
     }
     reInitStorage(date);
+    Serial.printf("[mem] After SD:  %lu B\n", dbgHeapUsed());
     _LC76G.begin(&Wire);
 }
 
@@ -100,7 +103,9 @@ void HAL::updateStorageMount() {
     if (now - _lastStorageInitAttemptMs < SD_INIT_RETRY_INTERVAL_MS) return;
 
     _lastStorageInitAttemptMs = now;
-    storageSystem.init(_storageDate);
+    if (storageSystem.init(_storageDate)) {
+        bluetoothSystem.resumeDiagnostics();
+    }
 }
 
 void HAL::update() {
@@ -212,6 +217,7 @@ void HAL::buzzStop() {
 
 void HAL::sleep() {
     Serial.println("sleep");
+    bluetoothSystem.closeDiagnostics();
     //disableAuxRail();
     digitalWrite(D6, false); //turn off the auxilary supply
     inputSystem.setOutput(GPIOB6, false);    //turn off the screen backlight

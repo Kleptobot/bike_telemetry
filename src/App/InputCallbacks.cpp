@@ -6,7 +6,7 @@
 void InputCallbacks::begin(DataModel& model) {
     _model = &model;
 
-    HAL::inst().bluetooth().onDeviceList([this](std::vector<BluetoothDevice> devices) {
+    HAL::inst().bluetooth().onDeviceList([this](const std::vector<BluetoothDevice>& devices) {
         this->updateBluetooth(devices);
     });
 

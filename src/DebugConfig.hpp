@@ -17,6 +17,11 @@
 #define DEBUG_BLUETOOTH 0
 #endif
 
+// Writes a bounded Bluetooth event trace to /bt_diag.csv on the SD card.
+#ifndef DEBUG_BT_DIAG
+#define DEBUG_BT_DIAG 0
+#endif
+
 #ifndef DEBUG_I2C
 #define DEBUG_I2C 0
 #endif
@@ -25,6 +30,7 @@ extern const bool ENABLE_INVALIDATE_DEBUG;
 extern const bool ENABLE_GPS_DEBUG;
 extern const bool ENABLE_INPUTS_DEBUG;
 extern const bool ENABLE_BLUETOOTH_DEBUG;
+extern const bool ENABLE_BT_DIAG;
 extern const bool ENABLE_I2C_DEBUG;
 
 #endif /* DEBUGCONFIG_H */

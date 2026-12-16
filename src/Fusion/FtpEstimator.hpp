@@ -24,8 +24,8 @@ public:
     FtpEstimator();
 
     // Push one second's worth of power (watts). Call once per second during
-    // a ride with the best available power source: power meter if live,
-    // otherwise the physics estimate.
+    // a ride with live power-meter data only. Pauses and stopped time
+    // should contribute zero watts rather than physics-estimate power.
     void addSample(uint16_t watts);
 
     // Best 20-minute average seen this ride, in watts. 0 if fewer than

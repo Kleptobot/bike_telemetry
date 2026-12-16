@@ -10,7 +10,7 @@
 #define SCREEN_HEIGHT 320
 
 extern Adafruit_ST7789 Display;
-extern GFXcanvas16 canvas;
+extern GFXcanvas8 canvas;
 
 struct DirtyRect {
     int16_t x;
@@ -51,6 +51,7 @@ namespace Disp {
     void printFloat(float data, int precision);
     void printDouble(double value, int precision);
     void getTextBounds(const String& text, int16_t x, int16_t y, int16_t* x1, int16_t* y1, uint16_t* w, uint16_t* h);
+    void getTextBounds(const char* text, int16_t x, int16_t y, int16_t* x1, int16_t* y1, uint16_t* w, uint16_t* h);
 }
 
 #endif /* DISPLAY_H */

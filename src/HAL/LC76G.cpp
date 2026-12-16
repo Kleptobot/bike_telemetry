@@ -113,9 +113,10 @@ void LC76G::update() {
 
     pollResponseTimeouts();
 
-    if(!_sentences.empty()) {
-        processSentence(_sentences.front());
-        _sentences.pop();
+    if (_ringCount > 0) {
+        processSentence(_sentences[_ringTail]);
+        _ringTail = (_ringTail + 1) % MAX_QUEUED_SENTENCES;
+        _ringCount--;
     }
 }
 
@@ -490,22 +491,30 @@ void LC76G::sendCommand(CmdId cmdId, ResponseCallback cb = nullptr, void* userCt
  * check for well formed sentence in assembly area, iff well formed add to sentence buffer
  */
 void LC76G::addSentence() {
-    if(_NMEAlength > 3 && _NMEAlength <= MAX_NMEA_LEN) {
-        if(_NMEAbuffer[0] == '$' && _NMEAbuffer[_NMEAlength-2] == '\r' && _NMEAbuffer[_NMEAlength-1] == '\n') { //check sentence bounds
-            _sentences.emplace(_NMEAbuffer, _NMEAlength); // push sentence to queue
-            memset(_NMEAbuffer, 0, sizeof(_NMEAbuffer));  // clear assembly buffer
-            _$found = false;                              // reset if $ found
-            _NMEAlength = 0;                              // reset sentence length
-        } else {
-        // Malformed sentence - if buffer is getting too large, reset it
-        if (_NMEAlength >= MAX_NMEA_LEN - 1) {
+    if (_NMEAlength > 3 && _NMEAlength <= MAX_NMEA_LEN) {
+        if (_NMEAbuffer[0] == '$' && _NMEAbuffer[_NMEAlength - 2] == '\r' && _NMEAbuffer[_NMEAlength - 1] == '\n') {
+            // If ring buffer is full, overwrite the oldest entry (advance tail)
+            if (_ringCount == MAX_QUEUED_SENTENCES) {
+                _ringTail = (_ringTail + 1) % MAX_QUEUED_SENTENCES;
+                _ringCount--;
+            }
+
+            memcpy(_sentences[_ringHead].data, _NMEAbuffer, _NMEAlength);
+            _sentences[_ringHead].data[_NMEAlength] = '\0';
+            _sentences[_ringHead].length = _NMEAlength;
+
+            _ringHead = (_ringHead + 1) % MAX_QUEUED_SENTENCES;
+            _ringCount++;
+
+            memset(_NMEAbuffer, 0, sizeof(_NMEAbuffer));
+            _$found = false;
+            _NMEAlength = 0;
+        } else if (_NMEAlength >= MAX_NMEA_LEN - 1) {
             memset(_NMEAbuffer, 0, sizeof(_NMEAbuffer));
             _$found = false;
             _NMEAlength = 0;
         }
-        }
     } else if (_NMEAlength > MAX_NMEA_LEN) {
-        // Safety catch: buffer overflow attempt
         memset(_NMEAbuffer, 0, sizeof(_NMEAbuffer));
         _$found = false;
         _NMEAlength = 0;

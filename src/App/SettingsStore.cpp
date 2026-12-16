@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <cstdio>
+#include <cstring>
 
 namespace {
 constexpr size_t SETTINGS_PATH_CAPACITY = 64;
@@ -53,8 +54,14 @@ void removeTemporaryFile(IStorage& storage, const char* tempPath) {
     }
 }
 
-bool writeJsonWithBackup(IStorage& storage, const char* path,
-                         JsonDocument& document) {
+struct JsonWriteResult {
+    size_t expected;
+    size_t written;
+    bool valid = true;
+};
+
+template <typename Writer>
+bool writeJsonWithBackup(IStorage& storage, const char* path, Writer writer) {
     char tempPath[SETTINGS_PATH_CAPACITY];
     char backupPath[SETTINGS_PATH_CAPACITY];
     if (!makeSettingsSiblingPath(path, ".tmp", tempPath, sizeof(tempPath)) ||
@@ -70,19 +77,22 @@ bool writeJsonWithBackup(IStorage& storage, const char* path,
         return false;
     }
 
-    const size_t expected = measureJson(document);
-    const size_t written = serializeJson(document, dataFile);
+    const JsonWriteResult result = writer(dataFile);
     const bool synced = dataFile.sync();
     const bool writeError = dataFile.getWriteError();
     dataFile.close();
-    if (written != expected || !synced || writeError) {
+    if (!result.valid) {
+        Serial.printf("[SettingsStore] not enough memory to serialize %s\n", path);
+        removeTemporaryFile(storage, tempPath);
+        return false;
+    }
+    if (result.written != result.expected || !synced || writeError) {
         Serial.printf("[SettingsStore] failed to write complete settings file %s\n", path);
         removeTemporaryFile(storage, tempPath);
         return false;
     }
 
-    // The serialized byte count and sync result verify this generated JSON
-    // without allocating a second document, which is costly for layouts.
+    // The byte count and sync result verify generated JSON without reparsing it.
     const bool hadOriginal = storage.exists(path);
     if (hadOriginal && !storage.rename(path, backupPath)) {
         Serial.printf("[SettingsStore] failed to preserve existing settings file %s\n", path);
@@ -104,6 +114,17 @@ bool writeJsonWithBackup(IStorage& storage, const char* path,
         Serial.printf("[SettingsStore] saved %s but could not remove its backup\n", path);
     }
     return true;
+}
+
+bool writeJsonWithBackup(IStorage& storage, const char* path,
+                         JsonDocument& document) {
+    return writeJsonWithBackup(storage, path, [&document](File32& dataFile) {
+        if (document.overflowed()) return JsonWriteResult{0, 0, false};
+
+        const size_t expected = measureJson(document);
+        const size_t written = serializeJson(document, dataFile);
+        return JsonWriteResult{expected, written};
+    });
 }
 }
 
@@ -218,22 +239,77 @@ void SettingsStore::loadBikeStats() {
 void SettingsStore::saveLayout() {
     if (!_storage || !_model) return;
 
-    JsonDocument doc;
     const LayoutData& l = _model->layout().get();
 
-    JsonArray d = doc["displays"].to<JsonArray>();
-    doc["rows"] = l.rows;
-    doc["cols"] = l.cols;
+    writeJsonWithBackup(*_storage, "/layout.txt", [&l](File32& dataFile) {
+        size_t expected = 0;
+        size_t written = 0;
+        const auto writeText = [&](const char* text) {
+            const size_t length = strlen(text);
+            expected += length;
+            written += dataFile.print(text);
+        };
+        const auto writeNumber = [&](uint8_t number) {
+            expected += number >= 100 ? 3 : number >= 10 ? 2 : 1;
+            written += dataFile.print(static_cast<unsigned int>(number));
+        };
+        const auto writeCharacter = [&](uint8_t character) {
+            ++expected;
+            written += dataFile.write(character);
+        };
+        const auto writeJsonString = [&](const char* text) {
+            static constexpr char hexDigits[] = "0123456789ABCDEF";
+            writeCharacter('"');
+            for (const char* cursor = text; *cursor; ++cursor) {
+                const uint8_t character = static_cast<uint8_t>(*cursor);
+                switch (character) {
+                    case '"': writeText("\\\""); break;
+                    case '\\': writeText("\\\\"); break;
+                    case '\b': writeText("\\b"); break;
+                    case '\f': writeText("\\f"); break;
+                    case '\n': writeText("\\n"); break;
+                    case '\r': writeText("\\r"); break;
+                    case '\t': writeText("\\t"); break;
+                    default:
+                        if (character < 0x20) {
+                            writeText("\\u00");
+                            writeCharacter(hexDigits[character >> 4]);
+                            writeCharacter(hexDigits[character & 0x0F]);
+                        } else {
+                            writeCharacter(character);
+                        }
+                        break;
+                }
+            }
+            writeCharacter('"');
+        };
 
-    for (size_t j = 0; j < l.displays.size(); j++) {
-        d[j]["x0"] = l.displays[j].x0;
-        d[j]["y0"] = l.displays[j].y0;
-        d[j]["x1"] = l.displays[j].x1;
-        d[j]["y1"] = l.displays[j].y1;
-        d[j]["type"] = topicDisplayName(l.displays[j].type);
-    }
+        writeText("{\"displays\":[");
+        bool firstDisplay = true;
+        for (const DisplayItem& display : l.displays) {
+            if (!firstDisplay) writeText(",");
+            firstDisplay = false;
 
-    writeJsonWithBackup(*_storage, "/layout.txt", doc);
+            writeText("{\"x0\":");
+            writeNumber(display.x0);
+            writeText(",\"y0\":");
+            writeNumber(display.y0);
+            writeText(",\"x1\":");
+            writeNumber(display.x1);
+            writeText(",\"y1\":");
+            writeNumber(display.y1);
+            writeText(",\"type\":");
+            writeJsonString(topicDisplayName(display.type));
+            writeText("}");
+        }
+
+        writeText("],\"rows\":");
+        writeNumber(l.rows);
+        writeText(",\"cols\":");
+        writeNumber(l.cols);
+        writeText("}");
+        return JsonWriteResult{expected, written};
+    });
 }
 
 void SettingsStore::loadLayout() {

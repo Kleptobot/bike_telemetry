@@ -16,11 +16,11 @@ private:
     // LibYxml streaming parser: yxml_parse() consumes one char at a time.
     // No whole-file buffer is allocated; only a fixed read chunk is used.
     yxml_t _yxml;
-    unsigned char _yxmlStack[512];  // yxml element/attribute name stack
+    unsigned char _yxmlStack[192];  // enough for TCX nesting and namespace attributes
 
     // File streaming
     File32 _file;
-    char _readBuf[256];
+    char _readBuf[128];
     size_t _readPos = 0;
     size_t _readLen = 0;
     bool _eofReached = false;
@@ -29,7 +29,7 @@ private:
 
     // Element name stack for context tracking (TCX nesting is shallow;
     // 12 levels is more than enough for TrainingCenterDatabase→Lap→Trackpoint).
-    char _elemNames[12][48];
+    char _elemNames[12][32];
     int8_t _elemDepth = 0;
 
     // Accumulated character content for the element currently being parsed.

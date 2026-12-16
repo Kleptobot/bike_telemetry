@@ -124,6 +124,15 @@ public:
                         : gpsQuality == 1            ? ST77XX_ORANGE
                                                      : ST77XX_WHITE);
 
+
+        _connectedBluetoothDevices = 0;
+        _configuredBluetoothDevices = 0;
+        for (const auto& device : model.bluetooth().get()) {
+            if (!device.saved) continue;
+            ++_configuredBluetoothDevices;
+            if (device.connected) ++_connectedBluetoothDevices;
+        }
+
         //display the current time
         timeWidget.update(dt);
         batt.setBat(model.bus().get<int16_t>(Topic::Battery));
@@ -216,6 +225,20 @@ public:
         timeWidget.render();
         lapTime.render();
 
+        Disp::drawBitmap(155, 5, epd_bitmap_Bluetooth, 16, 16, ST77XX_WHITE);
+        Disp::setTextSize(1);
+        Disp::setTextColor(ST77XX_WHITE);
+        Disp::setCursor(173, 9);
+        Disp::print(_connectedBluetoothDevices);
+        Disp::print('/');
+        Disp::print(_configuredBluetoothDevices);
+        if ((_connectedBluetoothDevices != _lastConnectedBluetoothDevices) || (_configuredBluetoothDevices != _lastConfiguredBluetoothDevices)) {
+            //invalidate the rect of bt devices
+            Disp::markDirty(173, 9, 40, 8);
+        }
+        _lastConnectedBluetoothDevices = _connectedBluetoothDevices;
+        _lastConfiguredBluetoothDevices = _configuredBluetoothDevices;
+
         // D-pad cross behind the icons, mirroring the 5-pos switch. Drawn
         // after the icons it would slice through their glyphs, so it goes
         // first; the icon bitmaps have a transparent background, letting the
@@ -250,6 +273,10 @@ private:
 
     uint8_t _rows = 2;
     uint8_t _cols = 2;
+    size_t _connectedBluetoothDevices = 0;
+    size_t _configuredBluetoothDevices = 0;
+    size_t _lastConnectedBluetoothDevices = 0;
+    size_t _lastConfiguredBluetoothDevices = 0;
 
     // Live mirror of input.Select.held, captured in handleInput (which runs
     // every loop) and consumed in update() for the power-icon feedback.

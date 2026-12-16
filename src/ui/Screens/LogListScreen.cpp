@@ -2,22 +2,38 @@
 #include "HAL/HAL.hpp"
 #include "ui/GFX.h"
 #include "ui/Screens/LogViewer.hpp"
+#include <algorithm>
+#include <cstring>
 #include <new>
+
+namespace {
+constexpr uint8_t kLogPageSize = 6;
+constexpr const char* kNewerPage = "\x01" "newer";
+constexpr const char* kOlderPage = "\x01" "older";
+constexpr const char* kNoLogs = "\x01" "empty";
+StorageEntry s_logEntries[64];
+}
 
 LogListScreen::LogListScreen(DataModel& model)
     : UIScreen(model),
       listView(5, 5, 9) {
     listView.onItemSelected([this](SelectableTextIconWidget&) {
         const int i = listView.selectedIndex();
-        if (i < 0) return;
-        // When no logs are present, _paths has 1 element ("") from the "Back" entry
-        // and "No logs" is at index 0 without a corresponding _paths entry
-        if (_paths.empty() || (_paths.size() == 1 && _paths[0].length() == 0)) {
-            // No logs present - both widgets should go to SettingsMenu
-            emitUIEvent(UIEventType::ChangeScreen, ScreenID::SettingsMenu);
+        if (i < 0 || static_cast<size_t>(i) >= _paths.size()) return;
+        if (_paths[i] == kNewerPage) {
+            _pageStart = _pageStart > kLogPageSize
+                ? _pageStart - kLogPageSize : 0;
+            buildPage();
             return;
         }
-        if (i >= (int)_paths.size() + 1) return;
+        if (_paths[i] == kOlderPage) {
+            _pageStart += kLogPageSize;
+            buildPage();
+            return;
+        }
+        if (_paths[i] == kNoLogs) {
+            return;
+        }
         if (_paths[i].length() == 0) {
             emitUIEvent(UIEventType::ChangeScreen, ScreenID::SettingsMenu);
         } else {
@@ -27,14 +43,22 @@ LogListScreen::LogListScreen(DataModel& model)
     });
 }
 
-static bool endsWith(const String& s, const char* suf) {
+static bool endsWith(const char* s, size_t capacity, const char* suf) {
+    if (!s || !suf) return false;
     size_t n = strlen(suf);
-    return s.length() >= n && strncmp(s.c_str() + s.length() - n, suf, n) == 0;
+    size_t len = 0;
+    while (len < capacity && s[len] != '\0') ++len;
+    if (len == capacity) return false;
+    return len >= n && strncmp(s + len - n, suf, n) == 0;
 }
 
-static bool isLogExtension(const String& name) {
-    return endsWith(name, ".csv") || endsWith(name, ".TCX") || endsWith(name, ".tcx")
-        || endsWith(name, ".FIT") || endsWith(name, ".fit");
+static bool isLogExtension(const char* name) {
+    constexpr size_t nameCapacity = sizeof(StorageEntry::name);
+    return endsWith(name, nameCapacity, ".csv") ||
+           endsWith(name, nameCapacity, ".TCX") ||
+           endsWith(name, nameCapacity, ".tcx") ||
+           endsWith(name, nameCapacity, ".FIT") ||
+           endsWith(name, nameCapacity, ".fit");
 }
 
 void LogListScreen::onEnter() {
@@ -52,47 +76,73 @@ void LogListScreen::onEnter() {
     hints.setHint(1, nullptr, "view");
 }
 
-void LogListScreen::refreshLogList() {
-    listView.clear();
-    _paths.clear();
+void LogListScreen::onExit() {
+    const int selectedIndex = listView.selectedIndex();
+    if (selectedIndex >= 0 &&
+        static_cast<size_t>(selectedIndex) < _paths.size() &&
+        _paths[selectedIndex].length() == 0) {
+        _pageStart = 0;
+        _lastSelectedIndex = 0;
+    } else {
+        _lastSelectedIndex = std::max(selectedIndex, 0);
+    }
 
-    // Collect matching logs (up to a small cap) then sort newest-first. The
-    // filenames are timestamped "YYYYMMDD_HHMMSS.ext", so a descending string
-    // compare is a descending-time sort.
+    listView.clear();
+    std::vector<String>().swap(_paths);
+}
+
+void LogListScreen::refreshLogList() {
+    // Collect matching logs (up to the storage listing limit), then sort
+    // newest-first. Timestamped filenames sort by descending string order.
     //
-    // STACK: the loop() task only has a 4 KB stack (nRF52 core
-    // LOOP_STACK_SZ = 256*4 words). A stack-resident StorageEntry[64] (4.3 KB)
-    // plus a String[64] (~2 KB) overflowed it on every call here -- the crash
-    // when navigating around the Logs screens. Both now live on the heap:
-    // entries is static (single-threaded scratch), names is a vector sized to
-    // the actual entry count.
-    static StorageEntry entries[64];
+    // Keep directory scratch storage off the small loop stack and compact
+    // matching entries in place to avoid allocating a temporary String array.
+    _logCount = 0;
     uint8_t n = 0;
-    std::vector<String> names;
-    names.reserve(64);
-    if (HAL::inst().SD() && HAL::inst().SD()->listFiles("/", entries, 64, n)) {
+    const bool listed = HAL::inst().SD() &&
+        HAL::inst().SD()->listFiles("/", s_logEntries, 64, n);
+    if (listed) {
         Serial.printf("[LogList] listed %u entries\n", (unsigned)n);
         for (uint8_t i = 0; i < n; i++) {
-            Serial.printf("[LogList] entry[%u]: name='%s' isDir=%d isLog=%d\n", i, entries[i].name, (int)entries[i].isDir, isLogExtension(String(entries[i].name)));
-            if (isLogExtension(String(entries[i].name)))
-                names.push_back(String(entries[i].name));
+            const bool isLog = isLogExtension(s_logEntries[i].name);
+            Serial.printf("[LogList] entry[%u]: name='%s' isDir=%d isLog=%d\n",
+                          i, s_logEntries[i].name, (int)s_logEntries[i].isDir,
+                          (int)isLog);
+            if (isLog) {
+                if (_logCount != i) s_logEntries[_logCount] = s_logEntries[i];
+                ++_logCount;
+            }
         }
     } else {
         Serial.println("[LogList] listFiles failed (unmounted or no card)");
     }
 
-    // Insertion sort descending.
-    for (size_t i = 1; i < names.size(); i++) {
-        String key = names[i];
-        int j = i - 1;
-        while (j >= 0 && names[j] < key) { names[j + 1] = names[j]; j--; }
-        names[j + 1] = key;
-    }
+    std::sort(s_logEntries, s_logEntries + _logCount,
+              [](const StorageEntry& a, const StorageEntry& b) {
+                  return strcmp(a.name, b.name) > 0;
+              });
 
-    // nothrow new + null checks: with -fno-exceptions a failed allocation
-    // inside make_unique aborts -- i.e. "the MCU resets when navigating the
-    // Logs screens", exactly the failure mode being hardened against. A
-    // truncated list is recoverable; a factory reset is not.
+    if (_logCount == 0) {
+        _pageStart = 0;
+    } else {
+        const uint8_t lastPageStart =
+            ((_logCount - 1) / kLogPageSize) * kLogPageSize;
+        _pageStart = std::min(_pageStart, lastPageStart);
+    }
+    Serial.printf("[LogList] building %u logs in pages heap=%u\n",
+                  (unsigned)_logCount,
+                  (unsigned)(dbgHeapTotal() - dbgHeapUsed()));
+    buildPage(true);
+}
+
+void LogListScreen::buildPage(bool restoreSelection) {
+    // The canvas is cleared each frame, so flush the old page's entire area to
+    // erase rows that do not exist on the new (shorter) page.
+    Disp::markDirty(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    listView.clear();
+    _paths.clear();
+
+    // Build only the current page instead of allocating one widget per log.
     auto addItem = [this](const String& text, const uint8_t* icon) -> bool {
         SelectableTextIconWidget* w =
             new (std::nothrow) SelectableTextIconWidget(0, 0, text, icon, 1, 16);
@@ -101,21 +151,59 @@ void LogListScreen::refreshLogList() {
         return true;
     };
 
-    for (size_t i = 0; i < names.size(); i++) {
-        if (!addItem(names[i], epd_bitmap_save)) {
-            Serial.println("[LogList] out of memory; list truncated");
-            break;
-        }
-        _paths.push_back("/" + names[i]);
+    auto addRow = [this, &addItem](const String& label, const char* path,
+                                   const uint8_t* icon) {
+        if (!addItem(label, icon)) return false;
+        _paths.push_back(path);
+        return true;
+    };
+
+    if (_pageStart > 0 &&
+        !addRow("Newer logs", kNewerPage, epd_bitmap_left)) {
+        Serial.println("[LogList] out of memory creating page navigation");
+        return;
     }
 
-    // Empty state still lets the user back out.
-    if (names.empty()) addItem("No logs", epd_bitmap_save);
-    // Selection is bounds-checked against _paths.size(), so if even the Back
-    // row's widget cannot be allocated the screen degrades (no exit) instead
-    // of resetting the device.
-    if (addItem("Back", epd_bitmap_left)) _paths.push_back("");
-    listView.setIndex(0);
+    const uint8_t pageEnd =
+        std::min<uint8_t>(_pageStart + kLogPageSize, _logCount);
+    for (uint8_t i = _pageStart; i < pageEnd; i++) {
+        String name(s_logEntries[i].name);
+        char path[sizeof(s_logEntries[i].name) + 1];
+        const size_t nameLength = strlen(s_logEntries[i].name);
+        path[0] = '/';
+        memcpy(path + 1, s_logEntries[i].name, nameLength);
+        path[nameLength + 1] = '\0';
+        if (!addRow(name, path, epd_bitmap_save)) {
+            Serial.println("[LogList] out of memory; page truncated");
+            break;
+        }
+    }
+
+    if (_pageStart + kLogPageSize < _logCount) {
+        if (!addRow("Older logs", kOlderPage, epd_bitmap_left)) {
+            Serial.println("[LogList] out of memory creating page navigation");
+            return;
+        }
+    } else if (_logCount == 0) {
+        if (!addRow("No logs", kNoLogs, epd_bitmap_save)) {
+            Serial.println("[LogList] out of memory creating empty-state row");
+            return;
+        }
+    }
+
+    if (!addRow("Back", "", epd_bitmap_left)) {
+        Serial.println("[LogList] out of memory creating Back row");
+    }
+    if (restoreSelection && listView.size() > 0) {
+        const int lastIndex = std::min(
+            _lastSelectedIndex, static_cast<int>(listView.size()) - 1);
+        listView.setIndex(static_cast<uint>(lastIndex));
+    } else {
+        listView.setIndex(0);
+    }
+    Serial.printf("[LogList] page rows=%u heap=%u\n",
+                  (unsigned)listView.size(),
+                  (unsigned)(dbgHeapTotal() - dbgHeapUsed()));
 }
 
 void LogListScreen::update(float dt) {

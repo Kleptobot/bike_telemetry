@@ -208,7 +208,13 @@ bool RideController::update(AppState state, AppState previousState) {
             _telemetry->resetDistance();
             _ftpEstimator.reset();
         }
+    }
 
+    // CSV keeps sampling the ride context while paused; FIT and TCX remain
+    // limited to active recording time.
+    const bool logPausedCsv = state == AppState::PAUSED &&
+                              _csvLogger != nullptr && _loggerActive;
+    if (state == AppState::LOGGING || logPausedCsv) {
         if (!_logger || !_loggerActive) {
             failLogger("state");
             return false;
@@ -237,10 +243,15 @@ bool RideController::update(AppState state, AppState previousState) {
                 return false;
             }
 
-            const float powerWatts = bus.get<float>(Topic::PowerMeter) > 0.0f
-                ? bus.get<float>(Topic::PowerMeter)
-                : bus.get<float>(Topic::EstimatedPower);
-            _ftpEstimator.addSample((uint16_t)(powerWatts > 0.0f ? powerWatts + 0.5f : 0.0f));
+            if (state == AppState::LOGGING) {
+                const float livePowerWatts = bus.get<float>(Topic::PowerMeter);
+                const float clampedPowerWatts =
+                    livePowerWatts > 0.0f
+                        ? (livePowerWatts < 65535.0f ? livePowerWatts : 65535.0f)
+                        : 0.0f;
+                _ftpEstimator.addSample(
+                    (uint16_t)(clampedPowerWatts + 0.5f));
+            }
         }
     }
     _lastSecondValid = true;

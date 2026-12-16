@@ -16,14 +16,19 @@ public:
     LogListScreen(DataModel& model);
 
     void onEnter() override;
+    void onExit() override;
     void update(float dt) override;
     void render() override;
     void handleInput(const physIO input) override;
 
 private:
     void refreshLogList();
+    void buildPage(bool restoreSelection = false);
 
     ListView<SelectableTextIconWidget> listView;
     std::vector<String> _paths;
     InputHintsWidget hints{5, 298, 2};
+    uint8_t _logCount = 0;
+    uint8_t _pageStart = 0;
+    int _lastSelectedIndex = 0;
 };
