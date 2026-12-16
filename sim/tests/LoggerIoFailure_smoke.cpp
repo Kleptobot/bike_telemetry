@@ -84,6 +84,35 @@ static bool rejectsWriteFailure(const char* name, Logger& logger,
     return true;
 }
 
+static bool csvLogsWhilePaused(CSVLogger& logger, const Trackpoint& point,
+                               const timeData& start) {
+    if (!logger.startLogging(start)) {
+        std::printf("FAIL: CSV logger failed to start paused-write test\n");
+        return false;
+    }
+
+    if (!logger.addTrackpoint(point, start + timeDuration(1))) {
+        std::printf("FAIL: CSV logger failed initial trackpoint write\n");
+        return false;
+    }
+    logger.pause(start + timeDuration(2));
+    if (!logger.addTrackpoint(point, start + timeDuration(5))) {
+        std::printf("FAIL: CSV logger failed to write while paused\n");
+        return false;
+    }
+
+    logger.resume(start + timeDuration(10));
+    if (!logger.addTrackpoint(point, start + timeDuration(11))) {
+        std::printf("FAIL: CSV logger failed to write after resume\n");
+        return false;
+    }
+    if (!logger.finaliseLogging()) {
+        std::printf("FAIL: CSV logger failed paused-write test finalization\n");
+        return false;
+    }
+    return true;
+}
+
 int main() {
     simSetSdRoot("build/logger_io_failure_sd");
     simSetFileWriteFailure(false);
@@ -94,6 +123,7 @@ int main() {
 
     const timeData healthyStart(2026, 1, 1, 11, 0, 0);
     const timeData failedStart(2026, 1, 1, 12, 0, 0);
+    const timeData pausedStart(2026, 1, 1, 13, 0, 0);
     Trackpoint point{};
     point.speed = 20.0f;
     point.distance = 100.0f;
@@ -108,9 +138,11 @@ int main() {
     passed &= rejectsWriteFailure("CSV", csv, point, failedStart);
     passed &= rejectsWriteFailure("FIT", fit, point, failedStart);
     passed &= rejectsWriteFailure("TCX", tcx, point, failedStart);
+    passed &= csvLogsWhilePaused(csv, point, pausedStart);
 
     storage.remove("/20260101_110000.csv");
     storage.remove("/20260101_120000.csv");
+    storage.remove("/20260101_130000.csv");
     storage.remove("/activity_1767265200.fit");
     storage.remove("/activity_1767268800.fit");
     storage.remove("/20260101_110000.tcx");

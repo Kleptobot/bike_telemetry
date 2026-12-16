@@ -246,9 +246,12 @@ void BluetoothSystem::update() {
     _mode_prev = _mode;
 
     bool connectionInProgress = false;
+    bool connectionStateChanged = false;
     for (auto it = deviceList.begin(); it != deviceList.end(); ++it) {
         const auto dev = BT_Device::getDeviceWithMAC((*it).MAC);
-        (*it).connected = dev && dev->ready();
+        const bool connected = dev && dev->ready();
+        connectionStateChanged |= (*it).connected != connected;
+        (*it).connected = connected;
         if (!dev) continue;
 
         dev->updateConnectionHealth(now);
@@ -265,6 +268,10 @@ void BluetoothSystem::update() {
             (*it).batt = dev->readBatt();
             dev->update(now);
         }
+    }
+
+    if (connectionStateChanged && deviceListCallback) {
+        deviceListCallback(deviceList);
     }
 
     if (_mode == E_Type_BT_Mode::connect &&

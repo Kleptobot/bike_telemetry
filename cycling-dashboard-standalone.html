@@ -53,6 +53,11 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 <script>
 const $=s=>document.querySelector(s);
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const lapPlugin={id:'laps',afterDatasetsDraw(ch){const m=window.lapMarks||[],pm=window.pauseMarks||[],x=ch.scales&&ch.scales.x;if(!(m.length||pm.length)||!x||x.options.type!=='linear'||!x.options.title||x.options.title.text!=='Minutes')return;
+ const {ctx,chartArea:a}=ch;ctx.save();ctx.setLineDash([4,4]);ctx.lineWidth=1;ctx.font='11px system-ui';
+ const mark=(t,label,col,dy)=>{const px=x.getPixelForValue(t);if(px<a.left||px>a.right)return;ctx.strokeStyle=ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(px,a.top);ctx.lineTo(px,a.bottom);ctx.stroke();ctx.fillText(label,px+3,a.top+dy)};
+ m.forEach(({t,n})=>mark(t,'Lap '+n,css('--mut'),11));pm.forEach(({t,dur})=>mark(t,'Paused '+hms(dur),css('--c4'),24));ctx.restore()}};
+if(window.Chart&&Chart.register)Chart.register(lapPlugin);
 let charts=[],D=null,RIDES=[],view=0,cmpX='time',cmap=null;
 const UNITS={speed:'km/h',gpsspeed:'km/h',heartrate:'bpm',cadence:'rpm',power:'W',temperature:'°C',altitude:'m',baroalt:'m',gpsaltitude:'m',distance:'m',wheelspeed:'km/h',estimatedspeed:'km/h'};
 const unit=c=>UNITS[c]?' ('+UNITS[c]+')':'';
@@ -64,6 +69,7 @@ function parseCSV(t){const r=[];let row=[],f='',q=false;for(let i=0;i<t.length;i
  else f+=c}
  if(f!==''||row.length){row.push(f);r.push(row)}return r}
 
+const num=x=>{x=(x||'').trim();if(x==='')return null;const m=x.match(/^(\d+):(\d{1,2})(?::(\d{1,2}(?:\.\d+)?))?$/);if(m)return m[3]!==undefined?(+m[1])*3600+(+m[2])*60+ +m[3]:(+m[1])*60+ +m[2];const v=Number(x);return isFinite(v)?v:null};
 function parseRide(text,name){
  const rows=parseCSV(text);if(rows.length<3){alert('No data rows found');return}
  const hdr=rows[0].map(h=>h.trim().toLowerCase());
@@ -72,17 +78,38 @@ function parseRide(text,name){
  for(let k=1;k<rows.length;k++){const r=rows[k];let ts=k*1000;
   if(tc>=0){ts=Date.parse(r[tc]);if(isNaN(ts))continue} // skips footer rows such as "#summary"
   const o={_ts:ts};
-  hdr.forEach((h,i)=>{if(i!==tc){const v=parseFloat(r[i]);o[h]=(r[i]!==''&&isFinite(v))?v:null}});
+  hdr.forEach((h,i)=>{if(i!==tc){o[h]=num(r[i])}});
   recs.push(o)}
  if(recs.length<2){alert('Could not find timestamped rows');return}
+ // Device pauses: the time column keeps running, but elapsed_total (or elapsedsec if that is all there is) stops.
+ // Samples logged while the timer is frozen are set aside, and every pause is remembered.
+ const pauses=[],span=n=>{if(!hdr.includes(n))return null;const v=recs.map(r=>r[n]).filter(x=>x!==null);return v.length>1?v[v.length-1]-v[0]:null},
+  wallSpan=(recs[recs.length-1]._ts-recs[0]._ts)/1000;
+ let TC=null;for(const n of ['movingsec','elapsed_total','elapsedsec']){if(span(n)===null)continue;if(TC===null||wallSpan-span(n)>wallSpan-span(TC)+15)TC=n}
+ if(tc>=0&&TC){const w0=recs[0]._ts,eps=TC==='elapsed_total'?.5:.2,kept=[];let last=null,pend=[],cum=0;
+  // pend = samples where the timer has not advanced since the last kept sample. A long enough stall is a pause, a short one is just two samples in the same second.
+  const resolve=(r,t,w)=>{const gap=r?((t-last.t)<-.5?0:(w-last.w)-(t-last.t)):(pend[pend.length-1]._w-last.w);
+   if(gap>=2.5){pauses.push({rec:last.r,next:r,dur:gap,samples:pend});cum+=gap}else pend.forEach(x=>{x._p=cum;kept.push(x)});pend=[]};
+  for(const r of recs){const t=r[TC],w=(r._ts-w0)/1000;
+   if(t===null||t===undefined){r._p=cum;kept.push(r);continue}
+   r._w=w;
+   if(!last){r._p=cum;last={r,t,w};kept.push(r);continue}
+   if(t-last.t<eps&&t-last.t>=-.5){pend.push(r);continue}
+   resolve(r,t,w);r._p=cum;last={r,t,w};kept.push(r)}
+  if(last&&pend.length)resolve(null);
+  recs.length=0;kept.forEach(r=>recs.push(r))}
  const stat=n=>{const v=recs.map(r=>r[n]).filter(x=>x!==null);if(v.length<recs.length*.5)return null;let mn=Infinity,mx=-Infinity,sm=0;for(const x of v){if(x<mn)mn=x;if(x>mx)mx=x;sm+=x}return mx>mn?{min:mn,max:mx,mean:sm/v.length,n:v.length}:null};
  const cols={};hdr.forEach((h,i)=>{if(i===tc)return;const st=stat(h);if(st)cols[h]=st});
  // map renamed or unusable columns onto the names the dashboard uses (wheelspeed -> speed, estimatedpower -> power)
  const ALIAS={speed:['wheelspeed','estimatedspeed','gpsspeed'],power:['estimatedpower'],heartrate:['hr','heart_rate','heartratebpm'],cadence:['cadencerpm','crankcadence'],latitude:['lat'],longitude:['lon','lng','long'],temperature:['barotemperaturec','temp']},alias={};
  for(const [c,alts] of Object.entries(ALIAS)){if(cols[c])continue;const a=alts.find(x=>cols[x]);if(a){recs.forEach(r=>r[c]=r[a]);cols[c]=cols[a];alias[c]=a}}
  const el=cols.elapsedsec?'elapsedsec':null,t0=recs[0]._ts;
- recs.forEach(r=>r._t=el&&r[el]!==null?r[el]:(r._ts-t0)/1000);
- return {recs,cols,name,alias,date:tc>=0?new Date(recs[0]._ts):null};
+ // ride time (_t, timer stopped during pauses) and clock time (_w). elapsedsec may either freeze with the timer or keep running; work out which from the pauses.
+ const S=r=>cols.elapsedsec&&r.elapsedsec!==null?r.elapsedsec:(r._ts-t0)/1000;let wl=!cols.elapsedsec;
+ if(!wl&&pauses.length){let adv=0,dsum=0;pauses.forEach(p=>{if(p.next&&p.rec.elapsedsec!==null&&p.next.elapsedsec!==null){adv+=p.next.elapsedsec-p.rec.elapsedsec;dsum+=p.dur+1}});wl=dsum>0&&adv>=dsum*.8}
+ recs.forEach(r=>{const v=S(r);if(TC==='movingsec'&&r.movingsec!==null&&r.movingsec!==undefined){r._t=r.movingsec;r._w=wl?v:r._t+(r._p||0)}else if(wl){r._w=v;r._t=v-(r._p||0)}else{r._t=v;r._w=v+(r._p||0)}});
+ pauses.forEach(p=>p.samples.forEach(r=>{r._w=(r._ts-t0)/1000}));
+ return {recs,cols,name,alias,pauses,date:tc>=0?new Date(recs[0]._ts):null};
 }
 
 const has=c=>D.cols[c];
@@ -118,6 +145,7 @@ function build(){
  Chart.defaults.color=css('--mut');Chart.defaults.borderColor=css('--line');
  const R=D.recs,dur=R[R.length-1]._t-R[0]._t;
  const altC=['baroalt','gpsaltitude','altitude'].find(c=>has(c)&&(D.cols[c].max-D.cols[c].min)<5000);derive(altC);
+ window.pauseMarks=(D.pauses||[]).map(p=>({t:p.rec._t/60,dur:p.dur}));window.lapMarks=[];if(has('laps')){let pv=null;D.recs.forEach(r=>{if(r.laps!==null){if(pv!==null&&r.laps!==pv)window.lapMarks.push({t:r._t/60,n:r.laps});pv=r.laps}})}
  // KPIs
  let distKm=null;if(has('distance'))distKm=D.cols.distance.max>50?D.cols.distance.max/1000:D.cols.distance.max;
  else if(has('distancedelta'))distKm=R.reduce((s,r)=>s+(r.distancedelta||0),0)/1000;
@@ -126,7 +154,8 @@ function build(){
  if(has('totalascent'))gain=D.cols.totalascent.max;
  let np=null;if(has('power')){const p=R.map(r=>r.power||0),w=30;let sm=0,acc=0,c=0;for(let i=0;i<p.length;i++){sm+=p[i];if(i>=w)sm-=p[i-w];if(i>=w-1){acc+=Math.pow(sm/w,4);c++}}if(c)np=Math.pow(acc/c,.25)}
  const pl=D.alias.power?' (est.)':'';
- const k=[['Duration',hms(dur)],distKm!==null&&['Distance',fmt(distKm,2)+' km'],has('speed')&&['Avg speed',fmt(D.cols.speed.mean)+' km/h'],has('speed')&&['Max speed',fmt(D.cols.speed.max)+' km/h'],
+ const pz=D.pauses||[],pt=pz.reduce((s,p)=>s+p.dur,0);
+ const k=[[pz.length?'Moving time':'Duration',hms(dur)],pz.length&&['Elapsed (clock)',hms(dur+pt)],pz.length&&['Paused',hms(pt)+' ('+pz.length+'×)'],has('laps')&&['Laps',new Set(R.map(r=>r.laps).filter(x=>x!==null)).size],distKm!==null&&['Distance',fmt(distKm,2)+' km'],has('speed')&&['Avg speed',fmt(D.cols.speed.mean)+' km/h'],has('speed')&&['Max speed',fmt(D.cols.speed.max)+' km/h'],
   has('heartrate')&&['Avg HR',fmt(D.cols.heartrate.mean,0)+' bpm'],has('heartrate')&&['Max HR',fmt(D.cols.heartrate.max,0)+' bpm'],
   has('cadence')&&['Avg cadence',fmt(avg(R.map(r=>r.cadence).filter(x=>x>0)),0)+' rpm'],has('cadence')&&['Not pedalling',fmt(100*R.filter(r=>r.cadence===0).length/R.filter(r=>r.cadence!==null).length,0)+'%'],
   gain!==null&&['Elevation gain',fmt(gain,0)+' m'],has('totalascent')&&has('totaldescent')&&['Descent',fmt(D.cols.totaldescent.max,0)+' m'],has('power')&&['Avg power'+pl,fmt(D.cols.power.mean,0)+' W'],has('power')&&['Max power'+pl,fmt(D.cols.power.max,0)+' W'],np!==null&&['Normalized power'+pl,fmt(np,0)+' W'],has('wattsperkg')&&['Avg W/kg',fmt(D.cols.wattsperkg.mean,2)],has('calories')&&['Calories',fmt(D.cols.calories.max,0)+' kcal'],has('temperature')&&['Avg temp',fmt(D.cols.temperature.mean)+' °C'],['Samples',R.length.toLocaleString()]].filter(Boolean);
@@ -178,7 +207,8 @@ function build(){
   s.onchange=()=>{rt.metric=s.value;drawRoute(rt.cv,rt.metric,rt.mk)};bm.onchange=()=>{try{setBase(bm.value)}catch(e){console.error(e);msg.textContent='Basemap failed: '+e.message}};btn.onclick=()=>lookupStreets(btn);drawRoute(rt.cv,rt.metric,null)}
  extras(R,altC,sc,distKm);
  // 10. Explorer
- const names=Object.keys(D.cols).filter(c=>!/^(elapsedsec|movingsec)$/.test(c)&&!D.alias[c]),d=card('Channel explorer','Pick any two channels from the file to overlay',true),ctl=d.querySelector('.ctl');
+ const names=Object.keys(D.cols).filter(c=>!/^(elapsed|moving)/.test(c)&&!D.alias[c]);if(!names.length){$('#grid').insertAdjacentHTML('beforeend','<div class="card wide"><h2>Not much to chart</h2><p>This log has no channels that change over time (every value is constant or zero).</p></div>');return}
+ const d=card('Channel explorer','Pick any two channels from the file to overlay',true),ctl=d.querySelector('.ctl');
  const mk=(def,none)=>{const s=document.createElement('select');s.innerHTML=(none?'<option value="">(none)</option>':'')+names.map(n=>`<option>${n}</option>`).join('');s.value=names.includes(def)?def:(none?'':names[0]);ctl.appendChild(s);return s};
  const A=mk('speed'),B=mk('heartrate',true);let ex=null;
  const draw=()=>{if(ex){ex.destroy();charts=charts.filter(x=>x!==ex)}
@@ -208,7 +238,7 @@ function setBase(n,o=rt){const b=BASE[n];if(o.tiles){o.tiles.remove();o.tiles=nu
 function streetAt(r){if(!rt.ss)return null;let o=null;for(const s of rt.ss){if(s.t<=r._t)o=s;else break}return o}
 function tip(r){const st=streetAt(r);return (st?'<b>'+st.road+'</b><br>':'')+(r._t/60).toFixed(1)+' min'+[['speed','km/h'],['heartrate','bpm'],['cadence','rpm'],['gradient_calc','%']].filter(([c])=>r[c]!==null&&r[c]!==undefined).map(([c,u])=>`<br>${c==='gradient_calc'?'gradient':c}: ${fmt(r[c])} ${u}`).join('')}
 function readout(r){const f=(c,u,d=1)=>r[c]!==null&&r[c]!==undefined?`<b>${fmt(r[c],d)}</b> ${u}`:null,st=streetAt(r);
- return [`<b>${hms(r._t)}</b> elapsed`+(D.date?` (${new Date(r._ts).toLocaleTimeString()})`:''),r._d!==undefined?`<b>${fmt(r._d/1000,2)}</b> km`:null,f('speed','km/h'),f('heartrate','bpm',0),f('cadence','rpm',0),f('gradient_calc','% grade'),r._alt!=null?`<b>${fmt(r._alt,0)}</b> m elevation`:null,st?'on <b>'+st.road+'</b>':null].filter(Boolean).join(' \u00b7 ')}
+ return [`<b>${hms(r._t)}</b> ride time`+(r._p>=3?` (+${hms(r._p)} paused)`:'')+(D.date?` (${new Date(r._ts).toLocaleTimeString()})`:''),r._d!==undefined?`<b>${fmt(r._d/1000,2)}</b> km`:null,f('speed','km/h'),f('heartrate','bpm',0),f('cadence','rpm',0),f('gradient_calc','% grade'),r._alt!=null?`<b>${fmt(r._alt,0)}</b> m elevation`:null,st?'on <b>'+st.road+'</b>':null].filter(Boolean).join(' \u00b7 ')}
 function moveMarker(mk){if(!rt.map||!rt.P)return;
  if(mk===null||mk===undefined||!isFinite(mk)){if(rt.mkr){rt.mkr.remove();rt.mkr=null}return}
  let j=rt.P.findIndex(r=>r._t>=mk);if(j<0)j=rt.P.length-1;const r=rt.P[j],ll=[r.latitude,r.longitude];rt.mk=mk;
@@ -269,6 +299,13 @@ function extras(R,altC,sc,distKm){
  const[c1,c2,c3,c4,c5]=C(),g=has('gradient_calc'),tm=r=>(r._t/60).toFixed(1),lg={plugins:{legend:{display:false}}};
  const roll=(fn,w=60,st=10)=>{const o=[];for(let i=0;i<R.length;i+=st){const y=fn(R.slice(Math.max(0,i-w+1),i+1));if(y!==null&&isFinite(y))o.push({x:R[i]._t/60,y})}return o};
  const y2={position:'right',grid:{drawOnChartArea:false}};
+ // Laps
+ if(has('laps')){const m=new Map();R.forEach(r=>{if(r.laps===null)return;(m.get(r.laps)||m.set(r.laps,[]).get(r.laps)).push(r)});
+  const LP=[...m.entries()].sort((a,b)=>a[0]-b[0]).map(([n,S])=>{let cl=null;if(S[0]._alt!==undefined&&S[0]._alt!==null){cl=0;for(let i=1;i<S.length;i++){const d=S[i]._alt-S[i-1]._alt;if(d>0)cl+=d}}
+   return{n,dur:S[S.length-1]._t-S[0]._t,dist:(S[S.length-1]._d-S[0]._d)/1000,sp:avg(S.map(r=>r.speed)),msp:Math.max(...S.map(r=>r.speed??-1)),hr:avg(S.map(r=>r.heartrate)),mhr:Math.max(...S.map(r=>r.heartrate??-1)),cad:avg(S.map(r=>r.cadence).filter(x=>x>0)),pw:avg(S.map(r=>r.power)),cl}});
+  if(LP.length>1){const best=LP.reduce((b,x)=>(x.sp||0)>(LP[b].sp||0)?LP.indexOf(x):b,0),q=(v,d=1,u='')=>v===null||v===undefined||!isFinite(v)||v<0?'\u2013':v.toFixed(d)+u;
+   tbl('Laps',LP.length+' laps. The fastest average speed is in bold',['Lap','Time','Distance','Avg speed','Max speed','Avg HR','Max HR','Avg cadence','Avg power','Climb'],LP.map((x,i)=>{const b=v=>i===best?`<b>${v}</b>`:v;return[b(x.n),b(hms(x.dur)),b(q(x.dist,2,' km')),b(q(x.sp,1,' km/h')),q(x.msp,1,' km/h'),q(x.hr,0,' bpm'),q(x.mhr,0,' bpm'),q(x.cad,0,' rpm'),q(x.pw,0,' W'),q(x.cl,0,' m')]}));
+   add('Laps compared','Average speed and heart rate for each lap',{type:'bar',data:{labels:LP.map(x=>'Lap '+x.n),datasets:[{label:'Avg speed (km/h)',data:LP.map(x=>x.sp),backgroundColor:c1,yAxisID:'y'},...(LP.some(x=>x.hr)?[{type:'line',label:'Avg HR (bpm)',data:LP.map(x=>x.hr),borderColor:c2,backgroundColor:c2,yAxisID:'y2',pointRadius:4}]:[])]},options:{scales:{y:{title:{display:true,text:'km/h'}},y2:{position:'right',grid:{drawOnChartArea:false}}}}})}}
  // Sensor data quality
  const vf=Object.keys(D.cols).filter(c=>/valid$/.test(c));
  if(vf.length)tbl('Sensor data quality','Share of samples flagged valid, for sensors that dropped out at least once',['Channel','Valid','Dropped samples'],vf.map(c=>{const n=R.filter(r=>r[c]!==null).length,ok=R.filter(r=>r[c]>0).length;return[c.replace(/valid$/,''),fmt(100*ok/n)+'%',String(n-ok)]}));
@@ -291,9 +328,13 @@ function extras(R,altC,sc,distKm){
  if(g){const cl=segs(R,r=>r.gradient_calc!==null&&r.gradient_calc>=2,10).map(([a,b])=>({a,b,len:R[b]._d-R[a]._d,gain:R[b]._alt-R[a]._alt})).filter(c=>c.len>=200&&c.gain>=6);
   tbl('Detected climbs','Sustained sections above 2% gradient',['Start','Length','Gain','Avg grade','Time','Avg speed','Avg HR','Street'],cl.map(c=>{const S=R.slice(c.a,c.b+1);return[tm(R[c.a])+' min',fmt(c.len/1000,2)+' km',fmt(c.gain,0)+' m',fmt(c.gain/c.len*100)+'%',hms(R[c.b]._t-R[c.a]._t),fmt(avg(S.map(r=>r.speed)))+' km/h',fmt(avg(S.map(r=>r.heartrate)),0)+' bpm',gc(R[c.a])]}))}
  if(has('speed')){
-  // Stops + HR recovery
-  const st=segs(R,r=>r.speed!==null&&r.speed<1.5,3).filter(([a,b])=>R[b]._t-R[a]._t>=5),tot=st.reduce((s,[a,b])=>s+R[b]._t-R[a]._t,0),at=s=>{const r=R.find(r=>r._t>=s);return r?r.heartrate:null};
-  tbl('Stops and heart-rate recovery',st.length+' stops, '+hms(tot)+' stopped in total. Recovery is only meaningful for stops longer than 30 s',['At','Stopped','HR at stop','HR +30 s','HR +60 s','Street'],st.slice(0,15).map(([a,b])=>{const t0=R[a]._t;return[tm(R[a])+' min',hms(R[b]._t-t0),fmt(R[a].heartrate,0),fmt(at(t0+30),0),fmt(at(t0+60),0),gc(R[a])]}));
+  // Stops, device pauses and HR recovery. Durations are clock time, so auto-pauses at lights count as stops
+  const PZ=D.pauses||[],hrs=[...R,...PZ.flatMap(p=>p.samples)].filter(r=>r.heartrate!==null&&r._w!==undefined).sort((a,b)=>a._w-b._w),at=w=>{const r=hrs.find(r=>r._w>=w);return r&&r._w-w<=3?r.heartrate:null};
+  const used=new Set(),ev=[];
+  segs(R,r=>r.speed!==null&&r.speed<1.5,3).forEach(([a,b])=>{const p=PZ.find(p=>p.rec._w>=R[b]._w&&p.rec._w-R[b]._w<=3);let dur=R[b]._w-R[a]._w;if(p){used.add(p);dur+=p.dur}if(dur>=5)ev.push({rec:R[a],w:R[a]._w,dur,next:p?p.next:R[b+1],type:p?'Stopped, then paused':'Stopped'})});
+  PZ.forEach(p=>{if(!used.has(p))ev.push({rec:p.rec,w:p.rec._w,dur:p.dur,next:p.next,type:'Paused'})});
+  ev.sort((x,y)=>x.w-y.w);const tot=ev.reduce((s,e)=>s+e.dur,0),ptot=PZ.reduce((s,p)=>s+p.dur,0);
+  tbl('Stops, pauses and heart-rate recovery',ev.length+' stops, '+hms(tot)+' in total'+(PZ.length?' ('+hms(ptot)+' paused by the device)':'')+'. Recovery only means something for stops over 30 s, and HR +30 s and +60 s need samples logged during the stop. HR at restart is the first sample after it',['At','Duration','Type','HR at stop','HR +30 s','HR +60 s','HR at restart','Change','Street'],ev.slice(0,15).map(e=>[tm(e.rec)+' min',hms(e.dur),e.type,fmt(e.rec.heartrate,0),fmt(at(e.w+30),0),fmt(at(e.w+60),0),e.next&&e.next.heartrate!==null?fmt(e.next.heartrate,0):'\u2013',e.next&&e.next.heartrate!==null&&e.rec.heartrate!==null?(e.next.heartrate-e.rec.heartrate>0?'+':'')+fmt(e.next.heartrate-e.rec.heartrate,0):'\u2013',gc(e.rec)]));
   // Braking
   const br=[],su=[];let lb=-99,ls=-99;R.forEach((r,i)=>{if(i<10||r.speed===null)return;const d=R[i-5].speed-r.speed,u=r.speed-R[i-10].speed;if(d>=5&&i-lb>=20){br.push({i,d});lb=i}if(u>=6&&i-ls>=30){su.push({x:r._t/60,y:r.speed});ls=i}});
   tbl('Braking events','Speed drops of 5+ km/h within 5 s (largest first)',['At','From','To','Drop','Street'],br.sort((a,b)=>b.d-a.d).slice(0,12).map(({i,d})=>[tm(R[i])+' min',fmt(R[i-5].speed)+' km/h',fmt(R[i].speed)+' km/h','-'+fmt(d)+' km/h',gc(R[i])]));
@@ -356,21 +397,21 @@ function rideStats(ride){return withD(ride,()=>{const R=ride.recs,altC=['baroalt
  let gain=null;if(altC){const a=R.map(r=>r[altC]).filter(x=>x!==null);let prev=null;gain=0;for(let i=0;i<a.length;i+=10){const v=avg(a.slice(i,i+10));if(prev!==null&&v>prev)gain+=v-prev;prev=v}}if(has('totalascent'))gain=D.cols.totalascent.max;
  let np=null;if(has('power')){const p=R.map(r=>r.power||0),w=30;let sm=0,acc=0,c=0;for(let i=0;i<p.length;i++){sm+=p[i];if(i>=w)sm-=p[i-w];if(i>=w-1){acc+=Math.pow(sm/w,4);c++}}if(c)np=Math.pow(acc/c,.25)}
  const sp=m('speed','mean'),hr=m('heartrate','mean');
- return{dur,distKm,gain,np,avgSpeed:sp,maxSpeed:m('speed','max'),avgHR:hr,maxHR:m('heartrate','max'),avgCad:avg(R.map(r=>r.cadence).filter(x=>x>0)),avgPower:m('power','mean'),kcal:m('calories','max'),eff:sp&&hr?sp/hr*100:null}})}
+ return{dur,paused:(D.pauses||[]).reduce((s,p)=>s+p.dur,0),distKm,gain,np,avgSpeed:sp,maxSpeed:m('speed','max'),avgHR:hr,maxHR:m('heartrate','max'),avgCad:avg(R.map(r=>r.cadence).filter(x=>x>0)),avgPower:m('power','mean'),kcal:m('calories','max'),eff:sp&&hr?sp/hr*100:null}})}
 function serX(ride,c,mode,n=500){const R=ride.recs,k=Math.max(1,Math.ceil(R.length/n)),out=[];
  for(let i=0;i<R.length;i+=k){let sx=0,sy=0,m=0;for(let j=i;j<Math.min(i+k,R.length);j++){const y=R[j][c],x=mode==='dist'?R[j]._d/1000:R[j]._t/60;if(y!==null&&y!==undefined&&isFinite(x)){sx+=x;sy+=y;m++}}if(m)out.push({x:sx/m,y:sy/m})}return out}
 
 function buildCompare(){
- charts.forEach(c=>c.destroy());charts=[];$('#grid').innerHTML='';
+ window.lapMarks=[];window.pauseMarks=[];charts.forEach(c=>c.destroy());charts=[];$('#grid').innerHTML='';
  Chart.defaults.color=css('--mut');Chart.defaults.borderColor=css('--line');
  const PA=PAL(),[c1,c2,c3,c4,c5]=PA,S=RIDES.map(r=>r.st=rideStats(r)),L2=RIDES.map(r=>r.label),sum=k=>S.reduce((a,x)=>a+(x[k]||0),0);
  const kpi=(a,b)=>`<div class="kpi"><b>${b}</b><span>${a}</span></div>`,bi=S.reduce((b,x,i)=>x.avgSpeed>(S[b].avgSpeed||0)?i:b,0);
- $('#kpis').innerHTML=kpi('Rides compared',RIDES.length)+kpi('Total distance',fmt(sum('distKm'),1)+' km')+kpi('Total time',hms(sum('dur')))+kpi('Total climbing',fmt(sum('gain'),0)+' m')+(S[bi].avgSpeed?kpi('Fastest average',fmt(S[bi].avgSpeed)+' km/h \u00b7 '+esc(RIDES[bi].label)):'');
+ $('#kpis').innerHTML=kpi('Rides compared',RIDES.length)+kpi('Total distance',fmt(sum('distKm'),1)+' km')+kpi('Total moving time',hms(sum('dur')))+kpi('Total climbing',fmt(sum('gain'),0)+' m')+(S[bi].avgSpeed?kpi('Fastest average',fmt(S[bi].avgSpeed)+' km/h \u00b7 '+esc(RIDES[bi].label)):'');
  $('#meta').textContent='Comparing '+RIDES.length+' rides. Click a ride tab to see it on its own';
  const f=(v,d=1,u='')=>v===null||v===undefined||!isFinite(v)?'\u2013':v.toFixed(d)+u;
  // summary table
- tbl('Ride summary','One row per ride',['Ride','Date','Time','Distance','Avg speed','Max speed','Avg HR','Max HR','Avg cadence','Climb','Avg power','Norm. power','Calories','km/h per 100 bpm'],
-  S.map((x,i)=>[`<span class="sw" style="background:${PA[i%8]}"></span>${esc(RIDES[i].label)}`,RIDES[i].date?RIDES[i].date.toLocaleDateString():'\u2013',hms(x.dur),f(x.distKm,2,' km'),f(x.avgSpeed,1,' km/h'),f(x.maxSpeed,1,' km/h'),f(x.avgHR,0,' bpm'),f(x.maxHR,0,' bpm'),f(x.avgCad,0,' rpm'),f(x.gain,0,' m'),f(x.avgPower,0,' W'),f(x.np,0,' W'),f(x.kcal,0),f(x.eff,1)]));
+ tbl('Ride summary','One row per ride',['Ride','Date','Moving time','Paused','Distance','Avg speed','Max speed','Avg HR','Max HR','Avg cadence','Climb','Avg power','Norm. power','Calories','km/h per 100 bpm'],
+  S.map((x,i)=>[`<span class="sw" style="background:${PA[i%8]}"></span>${esc(RIDES[i].label)}`,RIDES[i].date?RIDES[i].date.toLocaleDateString():'\u2013',hms(x.dur),x.paused?hms(x.paused):'\u2013',f(x.distKm,2,' km'),f(x.avgSpeed,1,' km/h'),f(x.maxSpeed,1,' km/h'),f(x.avgHR,0,' bpm'),f(x.maxHR,0,' bpm'),f(x.avgCad,0,' rpm'),f(x.gain,0,' m'),f(x.avgPower,0,' W'),f(x.np,0,' W'),f(x.kcal,0),f(x.eff,1)]));
  $('#grid').lastElementChild.classList.add('wide');
  // routes map
  if(window.L&&RIDES.some(r=>r.cols.latitude))compareMap();
