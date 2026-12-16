@@ -16,7 +16,7 @@ public:
     bool addTrackpoint(const Trackpoint& tp, const timeData& currentTime) override;
     bool newLap(const timeData& currentTime) override;
 
-    const timeDuration elapsed_Total() const override { return _currentTime - _startTime; }
+    const timeDuration elapsed_Total() const {return activeTotal();};
     const timeDuration elapsed_Lap() const override {
         if (laps.empty()) return timeDuration(0);
         return _currentTime - laps.back().startTime;
