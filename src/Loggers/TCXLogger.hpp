@@ -46,9 +46,7 @@ class TCXLogger : public ILogger {
     const timeDuration elapsed_Total() const {return activeTotal();};
     // Guarded for the same reason as FITLogger: laps.back() on an empty
     // vector is undefined behaviour.
-    const timeDuration elapsed_Lap() const {
-        return activeLap();
-    };
+    const timeDuration elapsed_Lap() const { return activeLap(); };
 
   private:
     bool doFinaliseLogging() override;

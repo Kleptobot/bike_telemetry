@@ -17,10 +17,7 @@ public:
     bool newLap(const timeData& currentTime) override;
 
     const timeDuration elapsed_Total() const {return activeTotal();};
-    const timeDuration elapsed_Lap() const override {
-        if (laps.empty()) return timeDuration(0);
-        return _currentTime - laps.back().startTime;
-    }
+    const timeDuration elapsed_Lap() const { return activeLap(); };
 
 private:
     IStorage* _storage;

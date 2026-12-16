@@ -74,6 +74,8 @@ bool CSVLogger::writeHeader() {
     file.print("time");
     file.print(",");
     file.print("elapsed");
+    file.print(",");
+    file.print("lap");
     for (const TopicMetadata& info : kTopicMetadata) {
         file.print(",");
         file.print(info.csvName);
@@ -100,7 +102,9 @@ bool CSVLogger::addTrackpoint(const Trackpoint& tp, const timeData& currentTime)
     }
     file.print(currentTime.toString());
     file.print(",");
-    file.print(elapsed_Total().totalSeconds());
+    file.print(elapsedString_Total());
+    file.print(",");
+    file.print(elapsedString_Lap());
     for (const TopicMetadata& info : kTopicMetadata) {
         file.print(",");
         writeCsvValue(file, _bus, info);
