@@ -164,6 +164,14 @@ bool SensorSystem::update(bool i2cBusy) {
             if (imuCallback) {
                 imuCallback({_imu.f32_acc_z,true});
             }
+            if (imuTraceCallback) {
+                uint64_t utcMs = 0;
+                if (_now > 0 && lastRTCTime != 0) {
+                    utcMs = static_cast<uint64_t>(_now) * 1000u
+                          + static_cast<uint32_t>(nowMs - lastRTCTime);
+                }
+                imuTraceCallback(_imu, nowMs, utcMs, _imuSeq, _imuDtMs);
+            }
         }
     }
     if (millis() - lastBATTime > BAT_Read_Period) {

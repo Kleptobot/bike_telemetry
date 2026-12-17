@@ -42,6 +42,7 @@ $fw = @(
     "$root\src\Fusion\Fusion.cpp",
     "$root\src\Fusion\FtpEstimator.cpp",
     "$root\src\HAL\InputSystem.cpp",
+    "$root\src\HAL\ImuDiagnostics.cpp",
     "$root\src\HAL\Sensors.cpp",
     "$root\src\HAL\SDCard.cpp",
     "$root\src\HAL\button.cpp",

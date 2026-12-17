@@ -88,6 +88,12 @@ void HAL::init(timeData* date) {
         delay(50);
     }
     reInitStorage(date);
+    sensorSystem.onIMUTrace(
+        [this](const imu_data& sample, uint32_t uptimeMs, uint64_t utcMs,
+               uint16_t seq, uint16_t dtMs) {
+            _imuDiagnostics.recordFromSensor(sample, uptimeMs, utcMs, seq, dtMs);
+        });
+    _imuDiagnostics.init(&storageSystem);
     Serial.printf("[mem] After SD:  %lu B\n", dbgHeapUsed());
     _LC76G.begin(&Wire);
 }
@@ -105,6 +111,7 @@ void HAL::updateStorageMount() {
     _lastStorageInitAttemptMs = now;
     if (storageSystem.init(_storageDate)) {
         bluetoothSystem.resumeDiagnostics();
+        _imuDiagnostics.resume();
     }
 }
 
@@ -132,6 +139,7 @@ void HAL::update() {
     const uint32_t sensT0 = micros();
     const bool sensorsUpdated = sensorSystem.update(foreignBusy);
     _dbgSensBusyUs += micros() - sensT0;
+    _imuDiagnostics.update(millis());
     if(sensorsUpdated) {
         //rule 2
         _LC76G.i2c_wait();
@@ -218,6 +226,7 @@ void HAL::buzzStop() {
 void HAL::sleep() {
     Serial.println("sleep");
     bluetoothSystem.closeDiagnostics();
+    _imuDiagnostics.close();
     //disableAuxRail();
     digitalWrite(D6, false); //turn off the auxilary supply
     inputSystem.setOutput(GPIOB6, false);    //turn off the screen backlight

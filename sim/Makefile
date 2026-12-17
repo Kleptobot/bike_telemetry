@@ -84,6 +84,7 @@ FW_SRCS := \
   $(ROOT)/src/Fusion/FtpEstimator.cpp \
   $(ROOT)/src/Fusion/Fusion.cpp \
   $(ROOT)/src/HAL/InputSystem.cpp \
+  $(ROOT)/src/HAL/ImuDiagnostics.cpp \
   $(ROOT)/src/HAL/Sensors.cpp \
   $(ROOT)/src/HAL/SDCard.cpp \
   $(ROOT)/src/HAL/button.cpp \
@@ -133,7 +134,7 @@ LIB_SRCS := "$(GFX)/Adafruit_GFX.cpp" "$(TINYGPS)/TinyGPS++.cpp" "$(YXML)/yxml.c
 # costs nothing; they are still passed to the compiler in the recipe.
 SRCS := $(FW_SRCS) $(STUB_SRCS) $(HOST_SRCS)
 
-.PHONY: all headless run clean
+.PHONY: all headless run altitude-replay imu-diagnostics-smoke clean
 all: $(BIN)
 
 $(BIN): $(SRCS)
@@ -146,6 +147,36 @@ endif
 
 headless:
 	@$(MAKE) all SDL_LIBS= SDL_CFLAGS=
+
+ALTITUDE_REPLAY_BIN := $(BUILD)/AltitudeReplay.exe
+ALTITUDE_REPLAY_SRCS := \
+  tests/AltitudeReplay.cpp \
+  $(ROOT)/src/Fusion/Fusion.cpp \
+  $(ROOT)/src/Fusion/AltitudeFusion.cpp \
+  $(ROOT)/src/Fusion/FitnessFusion.cpp \
+  stubs/Arduino.cpp
+
+altitude-replay: $(ALTITUDE_REPLAY_BIN)
+
+$(ALTITUDE_REPLAY_BIN): $(ALTITUDE_REPLAY_SRCS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(ALTITUDE_REPLAY_SRCS) -o $@
+	@echo "built $@"
+
+IMU_DIAGNOSTICS_SMOKE_BIN := $(BUILD)/ImuDiagnostics_smoke.exe
+IMU_DIAGNOSTICS_SMOKE_SRCS := \
+  tests/ImuDiagnostics_smoke.cpp \
+  $(ROOT)/src/HAL/ImuDiagnostics.cpp \
+  stubs/Arduino.cpp \
+  stubs/SdFat.cpp
+
+imu-diagnostics-smoke: $(IMU_DIAGNOSTICS_SMOKE_BIN)
+	./$(IMU_DIAGNOSTICS_SMOKE_BIN)
+
+$(IMU_DIAGNOSTICS_SMOKE_BIN): $(IMU_DIAGNOSTICS_SMOKE_SRCS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(IMU_DIAGNOSTICS_SMOKE_SRCS) -o $@
+	@echo "built $@"
 
 run: $(BIN)
 	./$(BIN)

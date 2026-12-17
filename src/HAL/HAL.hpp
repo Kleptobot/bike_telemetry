@@ -5,6 +5,7 @@
 
 #include "InputSystem.hpp"
 #include "Sensors.hpp"
+#include "ImuDiagnostics.hpp"
 #include "Bluetooth/BluetoothSystem.hpp"
 #include "LC76G.hpp"
 #include "SDCard.hpp"
@@ -35,6 +36,7 @@ class HAL {
         _lastStorageInitAttemptMs = millis();
         if (storageSystem.init(date)) {
             bluetoothSystem.resumeDiagnostics();
+            _imuDiagnostics.resume();
         }
     }
 
@@ -50,6 +52,7 @@ class HAL {
     void unMountSD() {
         _storageRetryEnabled = false;
         bluetoothSystem.closeDiagnostics();
+        _imuDiagnostics.close();
         storageSystem.unMount();
     }
 
@@ -77,6 +80,7 @@ class HAL {
     SensorSystem sensorSystem;
     BluetoothSystem bluetoothSystem;
     SDCardSystem storageSystem;
+    ImuDiagnostics _imuDiagnostics;
     LC76G _LC76G;
     timeData* _storageDate = nullptr;
     uint32_t _lastStorageInitAttemptMs = 0;

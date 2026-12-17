@@ -55,9 +55,12 @@ public:
 
     using DPSCallback = std::function<void(dps_data dps)>;
     using IMUCallback = std::function<void(data_record f32_acc_z)>;
+    using IMUTraceCallback = std::function<void(
+        const imu_data&, uint32_t, uint64_t, uint16_t, uint16_t)>;
 
     void onDPS(DPSCallback cb) { dpsCallback = cb; }
     void onIMU(IMUCallback cb) { imuCallback = cb; }
+    void onIMUTrace(IMUTraceCallback cb) { imuTraceCallback = cb; }
 
     // --- Measurement-frame stamping (see HAL/Measurements.hpp) --------------
     // Timestamps reuse the existing per-block read times; sequence numbers
@@ -117,6 +120,7 @@ private:
 
     DPSCallback dpsCallback;
     IMUCallback imuCallback;
+    IMUTraceCallback imuTraceCallback;
 
     // Measurement-frame stamping state (see HAL/Measurements.hpp)
     uint16_t _imuSeq = 0, _dpsSeq = 0, _rtcSeq = 0, _batSeq = 0;

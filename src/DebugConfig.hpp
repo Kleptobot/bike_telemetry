@@ -22,6 +22,11 @@
 #define DEBUG_BT_DIAG 0
 #endif
 
+// Writes unfiltered 10 Hz IMU samples to /imu_trace.csv on the SD card.
+#ifndef DEBUG_IMU_TRACE
+#define DEBUG_IMU_TRACE 0
+#endif
+
 #ifndef DEBUG_I2C
 #define DEBUG_I2C 0
 #endif
@@ -31,6 +36,7 @@ extern const bool ENABLE_GPS_DEBUG;
 extern const bool ENABLE_INPUTS_DEBUG;
 extern const bool ENABLE_BLUETOOTH_DEBUG;
 extern const bool ENABLE_BT_DIAG;
+extern const bool ENABLE_IMU_TRACE;
 extern const bool ENABLE_I2C_DEBUG;
 
 #endif /* DEBUGCONFIG_H */

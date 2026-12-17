@@ -208,3 +208,46 @@ The `stubs/` directory is the same substrate a native test build needs. A test
 target reuses `stubs/` and the host `IStorage`, drops `host/main.cpp` and the
 UI sources, and adds a test runner. The expensive part — the Arduino and
 hardware stubs — is already done.
+
+## Altitude and vario replay
+
+The standalone replay feeds the real `FusionEngine` from a ride CSV and writes
+the logged-versus-replayed altitude, vario, P0, and raw barometer altitude to
+a second CSV. It can optionally merge the 10 Hz IMU trace described below.
+Input ride and IMU files stay outside the repository; generated outputs belong
+in the ignored `build/` directory.
+
+From `sim/`, after `pio run` has populated `.pio/libdeps`:
+
+```
+.\build_altitude_replay.ps1
+.\build\AltitudeReplay.exe D:\20261216_154614.csv build\altitude-replay.csv
+python tools\altitude_replay_metrics.py D:\20261216_154614.csv `
+  --replay build\altitude-replay.csv --output build\altitude-baseline.json
+```
+
+The present ride CSV contains only 1 Hz IMU snapshots, so the replay deliberately
+does not feed those snapshots into the IMU estimator. For a full IMU replay,
+pass the matching trace as the third argument:
+
+```
+.\build\AltitudeReplay.exe D:\ride.csv build\altitude-replay.csv D:\imu_trace.csv
+```
+
+The ride CSV's `time` text is interpreted as UTC clock fields: the current
+`timeData` formatter appends the local offset without converting those fields.
+This keeps it aligned with the diagnostic trace's interpolated RTC UTC time.
+
+To collect that trace on the device, temporarily set `DEBUG_IMU_TRACE` to `1`
+near the top of `src/main.cpp`, rebuild and flash, then record a ride. Successful
+sensor reads are queued and written in batches to `/imu_trace.csv`; each row
+contains uptime, an interpolated UTC timestamp, sample sequence/interval, and
+the six unfiltered, scaled accelerometer/gyroscope axes. The bounded queue
+is drained in 500 ms batches and reports drops over Serial rather than
+blocking the sensor acquisition path.
+Turn the flag back off after collecting the diagnostic ride.
+
+The logger can be checked on the host with
+`mingw32-make imu-diagnostics-smoke` from Git Bash, or by compiling/running the standalone
+smoke test using the command in
+[`tests/ImuDiagnostics_smoke.cpp`](./tests/ImuDiagnostics_smoke.cpp).
