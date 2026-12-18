@@ -27,6 +27,11 @@
 #define DEBUG_IMU_TRACE 0
 #endif
 
+// Writes raw and compensated DPS368 FIFO samples to /dps_trace.csv.
+#ifndef DEBUG_DPS_TRACE
+#define DEBUG_DPS_TRACE 0
+#endif
+
 #ifndef DEBUG_I2C
 #define DEBUG_I2C 0
 #endif
@@ -37,6 +42,7 @@ extern const bool ENABLE_INPUTS_DEBUG;
 extern const bool ENABLE_BLUETOOTH_DEBUG;
 extern const bool ENABLE_BT_DIAG;
 extern const bool ENABLE_IMU_TRACE;
+extern const bool ENABLE_DPS_TRACE;
 extern const bool ENABLE_I2C_DEBUG;
 
 #endif /* DEBUGCONFIG_H */

@@ -34,7 +34,7 @@ BUILD    := build
 BIN      := $(BUILD)/obike-sim
 
 INCLUDES := -Istubs -Ihost -I$(ROOT)/src -I"$(GFX)" -I"$(AJSON)" -I"$(TINYGPS)" -I"$(YXML)"
-CXXFLAGS := -std=gnu++17 -DARDUINO=10800 -g -O1 -Wall -Wextra -Wno-unused-parameter $(INCLUDES)
+CXXFLAGS := -std=gnu++17 -DARDUINO=10800 -DOBIKE_SIMULATOR=1 -g -O1 -Wall -Wextra -Wno-unused-parameter $(INCLUDES)
 LDFLAGS  :=
 
 # --- SDL detection --------------------------------------------------------
@@ -84,6 +84,7 @@ FW_SRCS := \
   $(ROOT)/src/Fusion/FtpEstimator.cpp \
   $(ROOT)/src/Fusion/Fusion.cpp \
   $(ROOT)/src/HAL/InputSystem.cpp \
+  $(ROOT)/src/HAL/DpsDiagnostics.cpp \
   $(ROOT)/src/HAL/ImuDiagnostics.cpp \
   $(ROOT)/src/HAL/Sensors.cpp \
   $(ROOT)/src/HAL/SDCard.cpp \
@@ -134,7 +135,7 @@ LIB_SRCS := "$(GFX)/Adafruit_GFX.cpp" "$(TINYGPS)/TinyGPS++.cpp" "$(YXML)/yxml.c
 # costs nothing; they are still passed to the compiler in the recipe.
 SRCS := $(FW_SRCS) $(STUB_SRCS) $(HOST_SRCS)
 
-.PHONY: all headless run altitude-replay imu-diagnostics-smoke clean
+.PHONY: all headless run altitude-replay imu-diagnostics-smoke dps-diagnostics-smoke clean
 all: $(BIN)
 
 $(BIN): $(SRCS)
@@ -176,6 +177,21 @@ imu-diagnostics-smoke: $(IMU_DIAGNOSTICS_SMOKE_BIN)
 $(IMU_DIAGNOSTICS_SMOKE_BIN): $(IMU_DIAGNOSTICS_SMOKE_SRCS)
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(IMU_DIAGNOSTICS_SMOKE_SRCS) -o $@
+	@echo "built $@"
+
+DPS_DIAGNOSTICS_SMOKE_BIN := $(BUILD)/DpsDiagnostics_smoke.exe
+DPS_DIAGNOSTICS_SMOKE_SRCS := \
+  tests/DpsDiagnostics_smoke.cpp \
+  $(ROOT)/src/HAL/DpsDiagnostics.cpp \
+  stubs/Arduino.cpp \
+  stubs/SdFat.cpp
+
+dps-diagnostics-smoke: $(DPS_DIAGNOSTICS_SMOKE_BIN)
+	./$(DPS_DIAGNOSTICS_SMOKE_BIN)
+
+$(DPS_DIAGNOSTICS_SMOKE_BIN): $(DPS_DIAGNOSTICS_SMOKE_SRCS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(DPS_DIAGNOSTICS_SMOKE_SRCS) -o $@
 	@echo "built $@"
 
 run: $(BIN)

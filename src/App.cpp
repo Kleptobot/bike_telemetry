@@ -187,15 +187,17 @@ void App::update() {
     }
     _millis = millis();
 
-    //only render the UI every 100ms to save some CPU, but update and handle inputs every loop
+    // Handle input before rendering so a press sampled on a render boundary
+    // is reflected in that frame rather than waiting another interval.
+    const physIO io = HAL::inst().inputs();
+    ui.handleInput(io);
+    ui.update((float)(_millis - _last_millis) / 1000.0);
+
+    // Only render the UI every 100ms to save some CPU.
     if (_millis - _lastRenderMillis > 100) {
         _lastRenderMillis = _millis;
         ui.render();
     }
-
-    ui.update((float)(_millis - _last_millis) / 1000.0);
-    const physIO io = HAL::inst().inputs();
-    ui.handleInput(io);
 
     const AutoPauseAction autoPauseAction = _ride.updateAutoPause(state, _millis);
     if (autoPauseAction == AutoPauseAction::Pause) {

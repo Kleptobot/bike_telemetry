@@ -251,3 +251,12 @@ The logger can be checked on the host with
 `mingw32-make imu-diagnostics-smoke` from Git Bash, or by compiling/running the standalone
 smoke test using the command in
 [`tests/ImuDiagnostics_smoke.cpp`](./tests/ImuDiagnostics_smoke.cpp).
+
+For DPS368 diagnostics, `DEBUG_DPS_TRACE` is temporarily enabled near the top
+of `src/main.cpp`. Rebuild and flash to print the sensor IDs, configuration
+registers, and coefficient bytes at boot, and to write raw FIFO pressure and
+temperature values alongside the library-compensated values to
+`/dps_trace.csv`. Disable the flag after collecting the diagnostic run. The
+host-side trace writer smoke test is available with
+`mingw32-make dps-diagnostics-smoke`; its standalone build command is in
+[`tests/DpsDiagnostics_smoke.cpp`](./tests/DpsDiagnostics_smoke.cpp).

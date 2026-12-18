@@ -15,6 +15,7 @@ $cxx = "C:\Users\willn\AppData\Local\Microsoft\WinGet\Packages\BrechtSanders.Win
 $flags = @(
     "-std=gnu++17",
     "-DARDUINO=10800",
+    "-DOBIKE_SIMULATOR=1",
     "-g",
     "-O1",
     "-Wall",
@@ -42,6 +43,7 @@ $fw = @(
     "$root\src\Fusion\Fusion.cpp",
     "$root\src\Fusion\FtpEstimator.cpp",
     "$root\src\HAL\InputSystem.cpp",
+    "$root\src\HAL\DpsDiagnostics.cpp",
     "$root\src\HAL\ImuDiagnostics.cpp",
     "$root\src\HAL\Sensors.cpp",
     "$root\src\HAL\SDCard.cpp",

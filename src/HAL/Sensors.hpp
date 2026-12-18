@@ -6,6 +6,7 @@
 #include <LSM6DS3.h>
 #include <functional>
 #include "SensorData.hpp"
+#include "DpsRawCapture.hpp"
 #if DS3231
     #include <RTClib.h>
 #else
@@ -34,7 +35,6 @@ class SensorSystem {
 public:
     SensorSystem() {
         _myIMU = new LSM6DS3(I2C_MODE, LSM6DS3_ADDR); 
-        _dps = Dps3xx();
     }
     void init_low();
     void init();
@@ -57,10 +57,13 @@ public:
     using IMUCallback = std::function<void(data_record f32_acc_z)>;
     using IMUTraceCallback = std::function<void(
         const imu_data&, uint32_t, uint64_t, uint16_t, uint16_t)>;
+    using DPSTraceCallback = std::function<void(
+        const dps_raw_sample&, uint32_t, uint16_t, uint8_t, uint8_t)>;
 
     void onDPS(DPSCallback cb) { dpsCallback = cb; }
     void onIMU(IMUCallback cb) { imuCallback = cb; }
     void onIMUTrace(IMUTraceCallback cb) { imuTraceCallback = cb; }
+    void onDPSTrace(DPSTraceCallback cb) { dpsTraceCallback = cb; }
 
     // --- Measurement-frame stamping (see HAL/Measurements.hpp) --------------
     // Timestamps reuse the existing per-block read times; sequence numbers
@@ -105,12 +108,13 @@ private:
         PCF85063A _rtc;
     #endif
 
-    Dps3xx _dps;
+    DpsRawCapture _dps;
     
     uint32_t lastDSPTime = 0, lastIMUTime = 0, lastRTCTime = 0, lastBATTime = 0;
     imu_data _imu;
     dps_data dps_dat;
     bool _dpsValid = false;
+    bool _dpsReady = false;
 
     float _f32_RTC_Temp;
     struct tm  _newDate;
@@ -121,6 +125,7 @@ private:
     DPSCallback dpsCallback;
     IMUCallback imuCallback;
     IMUTraceCallback imuTraceCallback;
+    DPSTraceCallback dpsTraceCallback;
 
     // Measurement-frame stamping state (see HAL/Measurements.hpp)
     uint16_t _imuSeq = 0, _dpsSeq = 0, _rtcSeq = 0, _batSeq = 0;

@@ -1,10 +1,73 @@
 #include "Sensors.hpp"
 #include <cmath>
+#include <DebugConfig.hpp>
+#include <Wire.h>
 
 namespace {
+    static constexpr uint8_t DPS_I2C_ADDRESS = 0x77;
+    static constexpr uint8_t DPS_TMP_CFG_REG = 0x07;
+    static constexpr uint8_t DPS_MEAS_CFG_REG = 0x08;
+    static constexpr uint8_t DPS_CFG_REG = 0x09;
+    static constexpr uint8_t DPS_COEF_BASE_REG = 0x10;
+    static constexpr uint8_t DPS_COEF_SOURCE_REG = 0x28;
+    static constexpr uint8_t DPS_COEF_LENGTH = 18;
+
     // DPS3xx specified operating range: 300 to 1200 hPa.
     static constexpr float DPS_MIN_PRESSURE_PA = 30000.0f;
     static constexpr float DPS_MAX_PRESSURE_PA = 120000.0f;
+
+    bool readDpsRegisters(uint8_t startRegister, uint8_t* buffer,
+                          uint8_t length) {
+        Wire.beginTransmission(DPS_I2C_ADDRESS);
+        if (Wire.write(startRegister) != 1) {
+            Wire.endTransmission();
+            return false;
+        }
+        if (Wire.endTransmission(false) != 0) {
+            return false;
+        }
+
+        if (Wire.requestFrom(DPS_I2C_ADDRESS, static_cast<size_t>(length)) !=
+            length) {
+            while (Wire.available()) Wire.read();
+            return false;
+        }
+
+        for (uint8_t i = 0; i < length; ++i) {
+            const int value = Wire.read();
+            if (value < 0) return false;
+            buffer[i] = static_cast<uint8_t>(value);
+        }
+        return true;
+    }
+
+    void logDpsRegister(uint8_t address, const char* name) {
+        uint8_t value = 0;
+        if (!readDpsRegisters(address, &value, 1)) {
+            Serial.printf("[DPS] read failed: %s (0x%02X)\n", name, address);
+            return;
+        }
+        Serial.printf("[DPS] %s[0x%02X]=0x%02X\n", name, address, value);
+    }
+
+    void logDpsConfiguration() {
+        logDpsRegister(DPS_TMP_CFG_REG, "TMP_CFG");
+        logDpsRegister(DPS_COEF_SOURCE_REG, "COEF_SRCE");
+        logDpsRegister(DPS_CFG_REG, "CFG_REG");
+        logDpsRegister(DPS_MEAS_CFG_REG, "MEAS_CFG");
+
+        uint8_t coefficients[DPS_COEF_LENGTH] = {};
+        if (!readDpsRegisters(DPS_COEF_BASE_REG, coefficients,
+                              DPS_COEF_LENGTH)) {
+            Serial.println("[DPS] coefficient register read failed");
+            return;
+        }
+
+        Serial.print("[DPS] coefficients 0x10-0x21:");
+        for (uint8_t i = 0; i < DPS_COEF_LENGTH; ++i)
+            Serial.printf(" %02X", coefficients[i]);
+        Serial.println();
+    }
 
     // Observed interval between consecutive accepted samples, clamped into
     // uint16 milliseconds. A 0 result means "not yet known" (first sample,
@@ -37,11 +100,14 @@ void SensorSystem::init() {
     }
     
     _dps.begin(Wire);
-    int16_t temp_mr = 2;
-    int16_t temp_osr = 2;
-    int16_t prs_mr = 2;
-    int16_t prs_osr = 2;
-    _dps.startMeasureBothCont(temp_mr, temp_osr, prs_mr, prs_osr);
+    Serial.printf("[DPS] product=0x%02X revision=0x%02X\n",
+                  _dps.getProductId(), _dps.getRevisionId());
+
+    const int16_t startStatus = _dps.startMeasureBothCont(2, 2, 2, 2);
+    _dpsReady = startStatus == DPS__SUCCEEDED;
+    Serial.printf("[DPS] startMeasureBothCont status=%d ready=%d\n",
+                  startStatus, _dpsReady ? 1 : 0);
+    logDpsConfiguration();
     lastBATTime = millis() - BAT_Read_Period;
 }
 
@@ -64,6 +130,8 @@ bool SensorSystem::update(bool i2cBusy) {
     float pressure[pressureCount];
     uint8_t temperatureCount = DPS__FIFO_SIZE;
     float temperature[temperatureCount];
+    dps_raw_sample rawSamples[DPS__FIFO_SIZE];
+    uint8_t rawSampleCount = DPS__FIFO_SIZE;
     bool update = false;
 
     if ((millis() - lastRTCTime > RTC_Read_Period) && !i2cBusy) {
@@ -85,7 +153,20 @@ bool SensorSystem::update(bool i2cBusy) {
     }
     if ((millis() - lastDSPTime > DPS_Read_Period) && !i2cBusy) {
 
-        ret = _dps.getContResults(temperature, temperatureCount, pressure, pressureCount);
+        if (_dpsReady && ENABLE_DPS_TRACE) {
+            ret = _dps.getContResultsWithRaw(
+                temperature, temperatureCount, pressure, pressureCount,
+                rawSamples, rawSampleCount);
+        } else if (_dpsReady) {
+            ret = _dps.getContResults(temperature, temperatureCount,
+                                      pressure, pressureCount);
+            rawSampleCount = 0;
+        } else {
+            ret = DPS__FAIL_INIT_FAILED;
+            temperatureCount = 0;
+            pressureCount = 0;
+            rawSampleCount = 0;
+        }
         //_dps.measureTempOnce(f32_DSP_Temp, 7);
         //_dps.measurePressureOnce(f32_DSP_Pa, 7);
         if (ret != 0 || temperatureCount == 0 || pressureCount == 0) {
@@ -127,6 +208,12 @@ bool SensorSystem::update(bool i2cBusy) {
                 _dpsDtMs = observedDt(nowMs, _dpsOkTime);
                 _dpsOkTime = nowMs;
                 ++_dpsSeq;
+                for (uint8_t i = 0; i < rawSampleCount; ++i) {
+                    if (dpsTraceCallback) {
+                        dpsTraceCallback(rawSamples[i], nowMs, _dpsSeq, i,
+                                         rawSampleCount);
+                    }
+                }
             }
         }
         dps_dat.dpsValid = _dpsValid;

@@ -3,7 +3,8 @@
 #define DEBUG_INPUTS 0
 #define DEBUG_BLUETOOTH 0
 #define DEBUG_BT_DIAG 0
-#define DEBUG_IMU_TRACE 1
+#define DEBUG_IMU_TRACE 0
+#define DEBUG_DPS_TRACE 0
 #define DEBUG_I2C 0
 
 #include <Arduino.h>
@@ -52,6 +53,7 @@ const bool ENABLE_INPUTS_DEBUG = DEBUG_INPUTS;
 const bool ENABLE_BLUETOOTH_DEBUG = DEBUG_BLUETOOTH;
 const bool ENABLE_BT_DIAG = DEBUG_BT_DIAG;
 const bool ENABLE_IMU_TRACE = DEBUG_IMU_TRACE;
+const bool ENABLE_DPS_TRACE = DEBUG_DPS_TRACE;
 const bool ENABLE_I2C_DEBUG = DEBUG_I2C;
 
 bool started = false;

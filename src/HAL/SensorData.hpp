@@ -17,6 +17,14 @@ struct dps_data {
     float f32_RTC_Temp;
 };
 
+struct dps_raw_sample {
+    int32_t rawPressure;
+    int32_t rawTemperature;
+    float pressurePa;
+    float temperatureC;
+    bool temperatureRawValid;
+};
+
 struct location_data {
     bool valid;
     double longitude;
