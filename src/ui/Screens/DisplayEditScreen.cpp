@@ -317,6 +317,7 @@ void DisplayEditScreen::createItemAtCursor() {
 
     _displays.push_back(item);
     selectedIdx = static_cast<int>(_displays.size()) - 1;
+    grid.invalidate();
 }
 
 void DisplayEditScreen::deleteSelected() {

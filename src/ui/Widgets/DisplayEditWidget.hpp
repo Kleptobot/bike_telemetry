@@ -8,13 +8,11 @@
 
 class DisplayEditWidget : public Widget {
 public:
-    DisplayEditWidget(int x, int y, Topic type=Topic::TopicCount)
+    DisplayEditWidget(int x = 0, int y = 0, Topic type=Topic::TopicCount)
         : Widget(x, y)
         { setType(type); }
 
     void render() override {
-        Disp::markDirty(_x, _y, _width, _height);
-        //Serial.printf("render idx? menu=%d inMode=%d x=%d y=%d\n", _menu, _inMode, _x, _y);
         if (!visible) {
             Disp::fillRect(_x, _y, _width, _height, ST77XX_BLACK);
             return;
@@ -29,16 +27,18 @@ public:
         printTextCentered();
 
         if (_menu) drawMenuArrows();
-        if (!_menu && _menuLast) invalidate();
-        _menuLast = _menu;
         if (_inMode) drawModeArrows();
-        _inModeLast = _inMode;
+    }
 
+    void invalidate() override {
+        if (_width <= 0 || _height <= 0) return;
+        Disp::markDirty(_x - 1, _y - 1, _width + 2, _height + 2);
     }
 
     void setMode(WidgetSubMode m) {
         if (_mode != m) {
             _mode = m;
+            invalidate();
             switch (_mode) {
                 case WidgetSubMode::CHANGE_TYPE: setText(topicDisplayName(_type)); break;
                 case WidgetSubMode::MOVE: setText("Move"); break;
@@ -116,27 +116,31 @@ public:
     }
 
     void setSize(int w, int h) {
-        bool changed = (w != _width || h != _height);
-        Widget::setSize(w,h);
-        if (changed) { calcTextCoords(); invalidate(); }
+        if (w == _width && h == _height) return;
+        invalidate();
+        _width = w;
+        _height = h;
+        calcTextCoords();
+        invalidate();
     }
 
     void setRenderBounds(int x, int y, int w, int h) {
-        // This renderer is reused across tiles; Widget setters would dirty the
-        // previous tile on every reposition.
+        if (x == _x && y == _y && w == _width && h == _height) return;
         const bool sizeChanged = w != _width || h != _height;
+        invalidate();
         _x = x;
         _y = y;
         _width = w;
         _height = h;
         if (sizeChanged) calcTextCoords();
+        invalidate();
     }
 
 private:
     Topic _type = Topic::TopicCount;
     WidgetSubMode _mode = WidgetSubMode::CHANGE_TYPE;
-    bool _menu = false, _menuLast = false;
-    bool _inMode = false, _inModeLast = false;
+    bool _menu = false;
+    bool _inMode = false;
     static constexpr uint8_t MAX_TEXT_SIZE = 8;
     
     const char* _text = "";

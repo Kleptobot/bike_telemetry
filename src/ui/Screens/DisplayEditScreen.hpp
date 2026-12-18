@@ -6,6 +6,7 @@
 #include "ui/Widgets/InputHints.hpp"
 #include "ui/Widgets/GridOverlayWidget.hpp"
 #include "ui/Widgets/CursorWidget.hpp"
+#include <array>
 
 enum class WidgetEditMode {
     NONE = 0,
@@ -117,20 +118,21 @@ public:
 
         for (size_t i = 0; i < _displays.size(); ++i) {
             const DisplayItem& display = _displays[i];
-            _displayWidget.setRenderBounds(
+            DisplayEditWidget& widget = _displayWidgets[i];
+            widget.setRenderBounds(
                 grid.getX() + display.x0 * grid.colPitch(),
                 grid.getY() + display.y0 * grid.rowPitch(),
                 (display.x1 - display.x0) * grid.colPitch(),
                 (display.y1 - display.y0) * grid.rowPitch());
-            _displayWidget.setType(display.type);
+            widget.setType(display.type);
             const bool selected = static_cast<int>(i) == selectedIdx;
-            _displayWidget.setMode(selected ? subMode : WidgetSubMode::CHANGE_TYPE);
-            _displayWidget.setMenu(selected && mode == WidgetEditMode::SELECT);
-            _displayWidget.setInMode(
+            widget.setMode(selected ? subMode : WidgetSubMode::CHANGE_TYPE);
+            widget.setMenu(selected && mode == WidgetEditMode::SELECT);
+            widget.setInMode(
                 selected && (mode == WidgetEditMode::CHANGE_TYPE ||
                              mode == WidgetEditMode::MOVE ||
                              mode == WidgetEditMode::RESIZE));
-            _displayWidget.render();
+            widget.render();
         }
 
         // Redraw the focus highlight over the tiles: a tile sharing an edge
@@ -145,9 +147,16 @@ public:
     }
     
 private:
+    static constexpr uint8_t MAX_ROWS = 5;
+    static constexpr uint8_t MIN_ROWS = 2;
+    static constexpr uint8_t MAX_COLS = 5;
+    static constexpr uint8_t MIN_COLS = 2;
+    static constexpr size_t MAX_DISPLAY_ITEMS =
+        static_cast<size_t>(MAX_ROWS) * MAX_COLS;
+
     // Single-slot hint row (right of Back/Save, see onEnter).
     InputHintsWidget hints{170, 288, 1};
-    DisplayEditWidget _displayWidget{0, 0};
+    std::array<DisplayEditWidget, MAX_DISPLAY_ITEMS> _displayWidgets;
     uint8_t _rows = 2, _cols = 2;
     uint8_t _displayedRows = 2, _displayedCols = 2;
 
@@ -170,11 +179,6 @@ private:
 
     WidgetEditMode mode = WidgetEditMode::NONE;
     WidgetSubMode subMode = WidgetSubMode::CHANGE_TYPE;
-
-    const uint8_t MAX_ROWS = 5;
-    const uint8_t MIN_ROWS = 2;
-    const uint8_t MAX_COLS = 5;
-    const uint8_t MIN_COLS = 2;
 
     int selectedIdx = -1;
 
