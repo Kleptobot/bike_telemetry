@@ -1,7 +1,7 @@
 // Standalone smoke test for AltitudeFusion. Build and run from sim/:
 //   g++ -std=gnu++17 -I . -I stubs -I ..\src tests\AltitudeFusion_smoke.cpp ..\src\Fusion\AltitudeFusion.cpp stubs\Arduino.cpp -o build\AltitudeFusion_smoke.exe
 //
-// Covers stationary vario, barometric-rate response, and stable P0 calibration.
+// Covers stationary vario, barometric-rate response, output deadband, and stable P0 calibration.
 
 #include "Fusion/AltitudeFusion.hpp"
 #include <cmath>
@@ -95,7 +95,7 @@ int main() {
         for (int i = 0; i < 30; i++)
             fusion.altitudeDPSUpdate(100.0f - 0.02f * i, 1.0f);
 
-        if (fabsf(fusion.rise()) > 0.05f) {
+        if (fabsf(fusion.rise()) != 0.0f) {
             std::printf("FAIL: stationary vario drifted to %.3f m/s\n",
                         fusion.rise());
             failures++;

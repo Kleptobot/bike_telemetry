@@ -29,7 +29,6 @@ void AltitudeFusion::altitudeDPSUpdate(float dpsAlt, float dtSeconds) {
         rawVario = constrain(rawVario, -8.0f, 8.0f);
         const float alpha = dtSeconds / (2.0f + dtSeconds);
         est_vel_z += alpha * (rawVario - est_vel_z);
-        if (fabsf(est_vel_z) < 0.05f) est_vel_z = 0.0f;
     } else {
         est_vel_z = 0.0f;
     }
@@ -107,7 +106,6 @@ void AltitudeFusion::altitudeIMUUpdate(float accelXG, float accelYG,
         (est_vel_z - imuVerticalVelMs) * velocityCorrectionAlpha;
 
     imuVerticalVelMs = constrain(imuVerticalVelMs, -8.0f, 8.0f);
-    if (fabsf(imuVerticalVelMs) < 0.05f) imuVerticalVelMs = 0.0f;
 
     if (imuAltitudeValid) {
         imuPredictedAltM += imuVerticalVelMs * dtSeconds;

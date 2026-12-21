@@ -34,6 +34,7 @@ class AltitudeFusion {
     static constexpr float IMU_ACCEL_CUTOFF_HZ = 2.0f;
     static constexpr float IMU_VEL_CORRECTION_TAU_S = 2.0f;
     static constexpr float IMU_ALTITUDE_CORRECTION_TAU_S = 2.0f;
+    static constexpr float VARIO_OUTPUT_DEADBAND_MPS = 0.05f;
 
     // -- P0 calibration state --
     float P0_local = STANDARD_SEA_LEVEL_PA;
@@ -61,9 +62,14 @@ class AltitudeFusion {
     float computeAltitudeFromPressure(float pressurePa, float tempC) const;
 
     float altitude() const { return imuAltitudeValid ? imuPredictedAltM : est_alt; };
-    float rise() const { return est_vel_z; };
+    float rise() const {
+        return fabsf(est_vel_z) < VARIO_OUTPUT_DEADBAND_MPS ? 0.0f : est_vel_z;
+    };
     float imuVerticalAcceleration() const { return imuVerticalAccelMs2; };
-    float imuVerticalVelocity() const { return imuVerticalVelMs; };
+    float imuVerticalVelocity() const {
+        return fabsf(imuVerticalVelMs) < VARIO_OUTPUT_DEADBAND_MPS
+               ? 0.0f : imuVerticalVelMs;
+    };
     const float& seaLevelPressure() const { return P0_local; };
     const bool& seaLevelPressureCalibrated() const { return P0_calibrated; };
 
