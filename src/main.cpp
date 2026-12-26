@@ -8,7 +8,9 @@
 #define DEBUG_I2C 0
 
 #include <Arduino.h>
+#if !defined(OBIKE_SIMULATOR)
 #include <malloc.h>
+#endif
 #include "DebugConfig.hpp"
 #include "HAL/HAL.hpp"
 #include "App.hpp"
@@ -96,9 +98,11 @@ void loop() {
         Serial.println("App started");
         Serial.printf("Free heap: %d bytes\n", dbgHeapTotal() - dbgHeapUsed());
         Serial.println("SD card det state: " + String(HAL::inst().inputs().SD_Det.state));
+#if !defined(OBIKE_SIMULATOR)
         struct mallinfo mi = mallinfo();
         Serial.printf("mallinfo -> arena: %d, used (uordblks): %d, free (fordblks): %d\n",
                     mi.arena, mi.uordblks, mi.fordblks);
+#endif
     }
 
     //update the HAL and App

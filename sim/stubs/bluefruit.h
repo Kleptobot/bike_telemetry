@@ -21,6 +21,7 @@
 #define UUID16_CHR_BODY_SENSOR_LOCATION     0x2A38
 #define BLE_GAP_AD_TYPE_COMPLETE_LOCAL_NAME 0x09
 #define BLE_CONN_HANDLE_INVALID             0xFFFF
+#define BANDWIDTH_NORMAL                    0
 
 typedef struct {
     uint8_t addr[6];
@@ -215,6 +216,8 @@ private:
 class BluefruitStub {
 public:
     bool begin(uint8_t = 0, uint8_t = 0) { return true; }
+    void configCentralBandwidth(uint8_t) {}
+    void configAttrTableSize(uint16_t) {}
     void setName(const char*) {}
     void setConnLedInterval(uint32_t) {}
     void disconnect(uint16_t conn_handle);
