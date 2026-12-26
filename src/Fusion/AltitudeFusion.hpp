@@ -15,7 +15,10 @@ class AltitudeFusion {
     float est_alt = 0.0f;
     float est_vel_z = 0.0f;
     float baro_bias_z = 0.0f;       // Slow bias GPS learns against baro's absolute output
-    const float k_baro = 0.05f;
+    // Follow healthy 1 Hz barometer samples promptly without making the
+    // output a raw pressure follower. A 0.40 correction reaches 90% of a
+    // step in about five samples.
+    const float k_baro = 0.40f;
     const float k_gps  = 0.02f;     // raised now that it only trims a slow bias term
     float lastBaroAltitudeM = 0.0f;
     bool hasLastBaroAltitude = false;
@@ -98,6 +101,7 @@ class AltitudeFusion {
     float computeAltitudeFromPressure(float pressurePa, float tempC) const;
 
     float altitude() const { return imuAltitudeValid ? imuPredictedAltM : est_alt; };
+    float barometricAltitude() const { return est_alt; };
     float rise() const {
         return fabsf(est_vel_z) < VARIO_OUTPUT_DEADBAND_MPS ? 0.0f : est_vel_z;
     };

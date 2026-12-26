@@ -146,6 +146,23 @@ int main() {
         AltitudeFusion fusion;
         calibrateAt(fusion, 100.0f, 100000.0f);
         fusion.altitudeDPSUpdate(100.0f, 1.0f);
+        for (int i = 0; i < 5; i++)
+            fusion.altitudeDPSUpdate(106.3f, 1.0f);
+
+        const float remaining =
+            106.3f - fusion.barometricAltitude();
+        if (remaining > 0.63f) {
+            std::printf("FAIL: 6.3 m elevator step was not 90%% followed "
+                        "within 5 samples: remaining %.3f m\n",
+                        remaining);
+            failures++;
+        }
+    }
+
+    {
+        AltitudeFusion fusion;
+        calibrateAt(fusion, 100.0f, 100000.0f);
+        fusion.altitudeDPSUpdate(100.0f, 1.0f);
         fusion.altitudeDPSUpdate(101.0f, 2.0f);
 
         if (!near(fusion.rise(), 0.25f, 0.01f)) {
