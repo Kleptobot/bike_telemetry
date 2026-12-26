@@ -115,15 +115,30 @@ void AltitudeFusion::altitudeIMUUpdate(float accelXG, float accelYG,
     }
 }
 
-void AltitudeFusion::altitudeGPSCorrect(float gpsAlt) {
-    if (!altitudeValidLast) {
-        est_alt = gpsAlt;
-        baro_bias_z = 0.0f;
-        altitudeValidLast = true;
-    } else {
-        float gps_error = gpsAlt - est_alt;
-        baro_bias_z -= gps_error * k_gps;
+bool AltitudeFusion::gpsQualityIsUsable(float gpsAlt, float hdop,
+                                        uint8_t sats) const {
+    return std::isfinite(gpsAlt) && std::isfinite(hdop) &&
+           hdop >= 0.0f && hdop <= GPS_MAX_HDOP &&
+           sats >= GPS_MIN_SATS;
+}
+
+bool AltitudeFusion::gpsInnovationIsUsable(float gpsAlt) const {
+    if (!altitudeValidLast || !std::isfinite(est_alt)) return false;
+    const float innovation = gpsAlt - est_alt;
+    return std::isfinite(innovation) &&
+           fabsf(innovation) <= GPS_INNOVATION_MAX_M;
+}
+
+bool AltitudeFusion::altitudeGPSCorrect(float gpsAlt, float hdop, uint8_t sats) {
+    if (!gpsQualityIsUsable(gpsAlt, hdop, sats) ||
+        !P0_calibrated ||
+        !gpsInnovationIsUsable(gpsAlt)) {
+        return false;
     }
+
+    const float gpsError = gpsAlt - est_alt;
+    baro_bias_z -= gpsError * k_gps;
+    return true;
 }
 
 float AltitudeFusion::computeAltitudeFromPressure(float pressurePa, float tempC) const {
@@ -139,14 +154,32 @@ float AltitudeFusion::computeSeaLevelPressure(float pressurePa, float tempC, flo
     return pressurePa / powf(base, exponent);
 }
 
-bool AltitudeFusion::gpsHistoryIsStable() const {
+bool AltitudeFusion::gpsHistoryValuesAreStable() const {
     if (gps_hist_count < 5) return false;
-    float minV = gps_alt_history[0], maxV = gps_alt_history[0];
+    float residual[5];
+    for (uint8_t i = 0; i < 5; i++) {
+        const float relativeBaro =
+            computeAltitudeFromPressure(gps_pressure_history[i],
+                                        gps_temp_history[i]);
+        residual[i] = gps_alt_history[i] - relativeBaro;
+        if (!std::isfinite(residual[i])) return false;
+    }
+    float minV = residual[0], maxV = residual[0];
     for (uint8_t i = 1; i < 5; i++) {
-        minV = min(minV, gps_alt_history[i]);
-        maxV = max(maxV, gps_alt_history[i]);
+        minV = min(minV, residual[i]);
+        maxV = max(maxV, residual[i]);
     }
     return (maxV - minV) <= GPS_STABILITY_THRESHOLD_M;
+}
+
+bool AltitudeFusion::gpsHistoryIsStable() const {
+    if (!gpsHistoryValuesAreStable()) return false;
+    // Require a sufficiently long, but not stale, observation window. Calls
+    // with duplicate fixes or a stationary millis() clock do not satisfy this.
+    const uint32_t windowMs =
+        gps_hist_time_ms[4] - gps_hist_time_ms[0];
+    return windowMs >= GPS_CALIBRATION_MIN_WINDOW_MS &&
+           windowMs <= GPS_CALIBRATION_MAX_WINDOW_MS;
 }
 
 float AltitudeFusion::gpsHistoryMean() const {
@@ -155,23 +188,192 @@ float AltitudeFusion::gpsHistoryMean() const {
     return sum / 5.0f;
 }
 
-void AltitudeFusion::baroCalibrateFromGPS(float gpsAlt, float pressurePa, float tempC) {
-    // Always feed the rolling history so the stability check reflects live
-    // data, regardless of how often the caller happens to invoke this.
-    for (uint8_t i = 0; i < 4; i++) gps_alt_history[i] = gps_alt_history[i + 1];
-    gps_alt_history[4] = gpsAlt;
-    if (gps_hist_count < 5) gps_hist_count++;
-
-    if (!gpsHistoryIsStable()) return;
-
-    const float impliedP0 = computeSeaLevelPressure(pressurePa, tempC,
-                                                    gpsHistoryMean());
-    if (!P0_calibrated) {
-        P0_local = impliedP0;
-        P0_calibrated = true;
-    } else {
-        // Called for each fresh, quality-gated GPS altitude. Tracking each
-        // stable fix avoids a long cooldown leaving P0 stale for a whole ride.
-        P0_local += (impliedP0 - P0_local) * P0_LOWPASS_ALPHA;
+float AltitudeFusion::gpsHistoryMeanSeaLevelPressure() const {
+    float sum = 0.0f;
+    for (uint8_t i = 0; i < 5; i++) {
+        const float impliedP0 = computeSeaLevelPressure(
+            gps_pressure_history[i], gps_temp_history[i],
+            gps_alt_history[i]);
+        if (!std::isfinite(impliedP0)) return 0.0f;
+        sum += impliedP0;
     }
+    return sum / 5.0f;
+}
+
+bool AltitudeFusion::gpsHistoryDriftIsSlow() const {
+    if (gps_hist_count < 5) return false;
+    float residual[5];
+    for (uint8_t i = 0; i < 5; i++) {
+        residual[i] = gps_alt_history[i] -
+                      computeAltitudeFromPressure(gps_pressure_history[i],
+                                                  gps_temp_history[i]);
+    }
+    const uint32_t spanMs = gps_hist_time_ms[4] - gps_hist_time_ms[0];
+    if (spanMs == 0) return false;
+    const float residualSlope =
+        (residual[4] - residual[0]) / ((float)spanMs / 1000.0f);
+    return std::isfinite(residualSlope) && fabsf(residualSlope) <= 0.05f;
+}
+
+void AltitudeFusion::establishGpsAnchor(float gpsAltMean, bool confirmed) {
+    const float meanP0 = gpsHistoryMeanSeaLevelPressure();
+    if (!std::isfinite(meanP0) || meanP0 <= 0.0f) return;
+
+    P0_local = meanP0;
+    P0_provisional = true;
+    P0_calibrated = confirmed;
+    provisional_altitude_m = gpsAltMean;
+    baro_bias_z = 0.0f;
+    est_alt = gpsAltMean;
+    altitudeValidLast = true;
+    imuPredictedAltM = est_alt;
+    imuAltitudeValid = true;
+    est_vel_z = 0.0f;
+    hasLastBaroAltitude = false;
+    lastBaroAltitudeM = 0.0f;
+    resetRecoveryHistory();
+}
+
+void AltitudeFusion::resetRecoveryHistory() {
+    recovery_count = 0;
+    for (uint8_t i = 0; i < 5; i++) {
+        recovery_alt_history[i] = 0.0f;
+        recovery_pressure_history[i] = 0.0f;
+        recovery_temp_history[i] = 0.0f;
+        recovery_time_ms[i] = 0;
+    }
+}
+
+void AltitudeFusion::recordRecoveryFix(float gpsAlt, float pressurePa,
+                                       float tempC) {
+    for (uint8_t i = 0; i < 4; i++) {
+        recovery_alt_history[i] = recovery_alt_history[i + 1];
+        recovery_pressure_history[i] = recovery_pressure_history[i + 1];
+        recovery_temp_history[i] = recovery_temp_history[i + 1];
+        recovery_time_ms[i] = recovery_time_ms[i + 1];
+    }
+    recovery_alt_history[4] = gpsAlt;
+    recovery_pressure_history[4] = pressurePa;
+    recovery_temp_history[4] = tempC;
+    recovery_time_ms[4] = millis();
+    if (recovery_count < 5) recovery_count++;
+}
+
+bool AltitudeFusion::recoveryHistoryIsStable() const {
+    if (recovery_count < 5) return false;
+    float residual[5];
+    float minV = 0.0f, maxV = 0.0f;
+    for (uint8_t i = 0; i < 5; i++) {
+        residual[i] = recovery_alt_history[i] -
+                      computeAltitudeFromPressure(
+                          recovery_pressure_history[i],
+                          recovery_temp_history[i]);
+        if (!std::isfinite(residual[i])) return false;
+        if (i == 0) {
+            minV = residual[i];
+            maxV = residual[i];
+        } else {
+            minV = min(minV, residual[i]);
+            maxV = max(maxV, residual[i]);
+        }
+    }
+    const uint32_t spanMs = recovery_time_ms[4] - recovery_time_ms[0];
+    return (maxV - minV) <= GPS_STABILITY_THRESHOLD_M &&
+           spanMs >= GPS_RECOVERY_MIN_WINDOW_MS &&
+           spanMs <= GPS_RECOVERY_MAX_WINDOW_MS;
+}
+
+bool AltitudeFusion::recoveryShouldReanchor() const {
+    if (!recoveryHistoryIsStable()) return false;
+    float meanGps = 0.0f;
+    float meanBaroAlt = 0.0f;
+    for (uint8_t i = 0; i < 5; i++) {
+        meanGps += recovery_alt_history[i];
+        meanBaroAlt += computeAltitudeFromPressure(
+            recovery_pressure_history[i],
+            recovery_temp_history[i]);
+    }
+    meanGps /= 5.0f;
+    meanBaroAlt /= 5.0f;
+    const float innovation = meanGps - meanBaroAlt;
+    return std::isfinite(innovation) &&
+           fabsf(innovation) > GPS_INNOVATION_MAX_M;
+}
+
+void AltitudeFusion::reanchorFromRecoveryHistory() {
+    float sumGps = 0.0f;
+    float sumP0 = 0.0f;
+    for (uint8_t i = 0; i < 5; i++) {
+        sumGps += recovery_alt_history[i];
+        const float impliedP0 = computeSeaLevelPressure(
+            recovery_pressure_history[i], recovery_temp_history[i],
+            recovery_alt_history[i]);
+        if (std::isfinite(impliedP0) && impliedP0 > 0.0f)
+            sumP0 += impliedP0;
+        else
+            return;
+    }
+    P0_local = sumP0 / 5.0f;
+    P0_provisional = true;
+    P0_calibrated = true;
+    provisional_altitude_m = sumGps / 5.0f;
+    baro_bias_z = 0.0f;
+    est_alt = provisional_altitude_m;
+    altitudeValidLast = true;
+    imuPredictedAltM = est_alt;
+    imuAltitudeValid = true;
+    est_vel_z = 0.0f;
+    hasLastBaroAltitude = false;
+    lastBaroAltitudeM = 0.0f;
+    resetRecoveryHistory();
+}
+
+bool AltitudeFusion::baroCalibrateFromGPS(float gpsAlt, float pressurePa,
+                                          float tempC, float hdop,
+                                          uint8_t sats) {
+    if (!gpsQualityIsUsable(gpsAlt, hdop, sats) ||
+        !std::isfinite(pressurePa) || pressurePa <= 0.0f ||
+        !std::isfinite(tempC)) {
+        return false;
+    }
+
+    if (!P0_calibrated) {
+        for (uint8_t i = 0; i < 4; i++) {
+            gps_alt_history[i] = gps_alt_history[i + 1];
+            gps_pressure_history[i] = gps_pressure_history[i + 1];
+            gps_temp_history[i] = gps_temp_history[i + 1];
+            gps_hist_time_ms[i] = gps_hist_time_ms[i + 1];
+        }
+        gps_alt_history[4] = gpsAlt;
+        gps_pressure_history[4] = pressurePa;
+        gps_temp_history[4] = tempC;
+        gps_hist_time_ms[4] = millis();
+        if (gps_hist_count < 5) gps_hist_count++;
+
+        if (!gpsHistoryValuesAreStable()) return false;
+
+        const uint32_t windowMs =
+            gps_hist_time_ms[4] - gps_hist_time_ms[0];
+        if (!P0_provisional &&
+            windowMs >= GPS_PROVISIONAL_MIN_WINDOW_MS &&
+            gpsHistoryDriftIsSlow()) {
+            establishGpsAnchor(gpsHistoryMean(), false);
+        }
+
+        if (P0_provisional &&
+            windowMs >= GPS_CALIBRATION_MIN_WINDOW_MS &&
+            windowMs <= GPS_CALIBRATION_MAX_WINDOW_MS &&
+            gpsHistoryDriftIsSlow()) {
+            P0_calibrated = true;
+            return true;
+        }
+        return P0_provisional;
+    }
+
+    recordRecoveryFix(gpsAlt, pressurePa, tempC);
+    if (recoveryShouldReanchor()) {
+        reanchorFromRecoveryHistory();
+        return true;
+    }
+    return false;
 }

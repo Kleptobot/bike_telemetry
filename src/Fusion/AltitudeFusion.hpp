@@ -39,25 +39,54 @@ class AltitudeFusion {
     // -- P0 calibration state --
     float P0_local = STANDARD_SEA_LEVEL_PA;
     bool P0_calibrated = false;
+    bool P0_provisional = false;
+    float provisional_altitude_m = 0.0f;
     float gps_alt_history[5] = {0};
+    float gps_pressure_history[5] = {0};
+    float gps_temp_history[5] = {0};
+    uint32_t gps_hist_time_ms[5] = {0};
     uint8_t gps_hist_count = 0;
-    static constexpr float GPS_STABILITY_THRESHOLD_M = 3.0f; // max spread to trust a calibration
-    static constexpr float P0_LOWPASS_ALPHA = 0.01f;
+    float recovery_alt_history[5] = {0};
+    float recovery_pressure_history[5] = {0};
+    float recovery_temp_history[5] = {0};
+    uint32_t recovery_time_ms[5] = {0};
+    uint8_t recovery_count = 0;
+    static constexpr float GPS_STABILITY_THRESHOLD_M = 3.0f; // max spread of GPS minus relative baro altitude
+    static constexpr uint32_t GPS_PROVISIONAL_MIN_WINDOW_MS = 10000;
+    static constexpr uint32_t GPS_CALIBRATION_MIN_WINDOW_MS = 30000;
+    static constexpr uint32_t GPS_CALIBRATION_MAX_WINDOW_MS = 120000;
+    static constexpr uint32_t GPS_RECOVERY_MIN_WINDOW_MS = 60000;
+    static constexpr uint32_t GPS_RECOVERY_MAX_WINDOW_MS = 180000;
+    static constexpr float GPS_MAX_HDOP = 2.0f;
+    static constexpr uint8_t GPS_MIN_SATS = 8;
+    static constexpr float GPS_INNOVATION_MAX_M = 10.0f;
 
     float computeSeaLevelPressure(float pressurePa, float tempC, float knownAltM) const;
+    bool gpsHistoryValuesAreStable() const;
     bool gpsHistoryIsStable() const;
     float gpsHistoryMean() const;
+    float gpsHistoryMeanSeaLevelPressure() const;
+    bool gpsHistoryDriftIsSlow() const;
+    void establishGpsAnchor(float gpsAltMean, bool confirmed);
+    void resetRecoveryHistory();
+    void recordRecoveryFix(float gpsAlt, float pressurePa, float tempC);
+    bool recoveryHistoryIsStable() const;
+    bool recoveryShouldReanchor() const;
+    void reanchorFromRecoveryHistory();
+    bool gpsQualityIsUsable(float gpsAlt, float hdop, uint8_t sats) const;
+    bool gpsInnovationIsUsable(float gpsAlt) const;
 
     public:
 
     void altitudeDPSUpdate(float dpsAlt, float dtSeconds);
-    void altitudeGPSCorrect(float gpsAlt);
+    bool altitudeGPSCorrect(float gpsAlt, float hdop, uint8_t sats);
     void altitudeIMUUpdate(float accelXG, float accelYG, float accelZG,
                            float dtSeconds);
 
     // Call alongside altitudeGPSCorrect() with the raw pressure/temp
     // used to compute dpsAlt, so P0_local can be calibrated and slowly tracked.
-    void baroCalibrateFromGPS(float gpsAlt, float pressurePa, float tempC);
+    bool baroCalibrateFromGPS(float gpsAlt, float pressurePa, float tempC,
+                              float hdop, uint8_t sats);
 
     float computeAltitudeFromPressure(float pressurePa, float tempC) const;
 
@@ -72,6 +101,7 @@ class AltitudeFusion {
     };
     const float& seaLevelPressure() const { return P0_local; };
     const bool& seaLevelPressureCalibrated() const { return P0_calibrated; };
+    const bool& seaLevelPressureProvisional() const { return P0_provisional; };
 
 };
 

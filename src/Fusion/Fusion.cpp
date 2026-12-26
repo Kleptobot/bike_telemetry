@@ -139,8 +139,11 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
             // and the altitude correction lag independently.
             // Before P0 is GPS-calibrated this is standard-atmosphere.
             _out.baroAltitudeM = baroAlt;
-            _out.baroAltitudeValid = _alt.seaLevelPressureCalibrated();
-            if (_alt.seaLevelPressureCalibrated()) {
+            _out.baroAltitudeValid =
+                _alt.seaLevelPressureCalibrated() ||
+                _alt.seaLevelPressureProvisional();
+            if (_alt.seaLevelPressureCalibrated() ||
+                _alt.seaLevelPressureProvisional()) {
                 _alt.altitudeDPSUpdate(
                     baroAlt, (float)f.baroPressurePa.dtMs / 1000.0f);
             }
@@ -161,7 +164,11 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     // seconds while k_gps trimmed the bias.
     if (f.gpsAltM.valid &&
         (firstTick || f.gpsAltM.seq != _prev.gpsAltM.seq)) {
-        _alt.altitudeGPSCorrect((float)f.gpsAltM.value);
+        if (f.gpsHdop.valid && f.gpsSatsUsed.valid) {
+            _alt.altitudeGPSCorrect((float)f.gpsAltM.value,
+                                    (float)f.gpsHdop.value,
+                                    f.gpsSatsUsed.value);
+        }
     }
 
     // --- Stage 2b: short-term IMU vertical-motion update -----------------------
@@ -187,10 +194,12 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     // first seconds after boot.
     if (firstTick || f.gpsAltM.seq != _prev.gpsAltM.seq) {
         if (f.baroPressurePa.valid && f.gpsAltM.valid &&
-            f.gpsHdop.valid && f.gpsHdop.value < 2.0) {
+            f.gpsHdop.valid && f.gpsSatsUsed.valid) {
             _alt.baroCalibrateFromGPS((float)f.gpsAltM.value,
                                       f.baroPressurePa.value,
-                                      f.baroTempC.value);
+                                      f.baroTempC.value,
+                                      (float)f.gpsHdop.value,
+                                      f.gpsSatsUsed.value);
         }
     }
 
@@ -201,12 +210,19 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     _out.varioValid = f.baroPressurePa.valid;
     _out.imuVerticalAccelerationMs2 = _alt.imuVerticalAcceleration();
     _out.imuVerticalVelocityMs = _alt.imuVerticalVelocity();
-    if (f.baroPressurePa.valid) {
+    if (f.baroPressurePa.valid &&
+        (_alt.seaLevelPressureCalibrated() ||
+         _alt.seaLevelPressureProvisional())) {
         _out.altitudeM     = _alt.altitude();
         _out.altitudeValid = true;
-    } else {
+    } else if (!f.baroPressurePa.valid &&
+               f.gpsAltM.valid &&
+               _alt.seaLevelPressureCalibrated()) {
         _out.altitudeM     = (float)f.gpsAltM.value;
-        _out.altitudeValid = f.gpsAltM.valid;
+        _out.altitudeValid = true;
+    } else {
+        _out.altitudeM = 0.0f;
+        _out.altitudeValid = false;
     }
 
     // --- Stage 5b: temperature source selection --------------------------------

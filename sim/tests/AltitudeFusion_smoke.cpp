@@ -1,7 +1,8 @@
 // Standalone smoke test for AltitudeFusion. Build and run from sim/:
 //   g++ -std=gnu++17 -I . -I stubs -I ..\src tests\AltitudeFusion_smoke.cpp ..\src\Fusion\AltitudeFusion.cpp stubs\Arduino.cpp -o build\AltitudeFusion_smoke.exe
 //
-// Covers stationary vario, barometric-rate response, output deadband, and stable P0 calibration.
+// Covers stationary vario, barometric-rate response, output deadband,
+// relative-GPS calibration, lock-in recovery, and stable P0 calibration.
 
 #include "Fusion/AltitudeFusion.hpp"
 #include <cmath>
@@ -13,8 +14,11 @@ static bool near(float actual, float expected, float tolerance) {
 
 static void calibrateAt(AltitudeFusion& fusion, float altitudeM,
                         float pressurePa) {
-    for (int i = 0; i < 5; i++)
-        fusion.baroCalibrateFromGPS(altitudeM, pressurePa, 20.0f);
+    simSetMillis(0);
+    for (int i = 0; i < 5; i++) {
+        fusion.baroCalibrateFromGPS(altitudeM, pressurePa, 20.0f, 1.0f, 10);
+        simAdvanceMillis(i == 4 ? 0 : 8000);
+    }
 }
 
 int main() {
@@ -133,7 +137,7 @@ int main() {
         AltitudeFusion fusion;
         const float unstableAltitudes[] = {100.0f, 106.0f, 100.0f, 106.0f, 100.0f};
         for (float altitudeM : unstableAltitudes)
-            fusion.baroCalibrateFromGPS(altitudeM, 100000.0f, 20.0f);
+            fusion.baroCalibrateFromGPS(altitudeM, 100000.0f, 20.0f, 1.0f, 10);
         if (fusion.seaLevelPressureCalibrated()) {
             std::printf("FAIL: P0 calibrated from unstable GPS history\n");
             failures++;
@@ -146,13 +150,128 @@ int main() {
         } else {
             const float initialP0 = fusion.seaLevelPressure();
             for (int i = 0; i < 20; i++)
-                fusion.baroCalibrateFromGPS(100.0f, 100100.0f, 20.0f);
+                fusion.baroCalibrateFromGPS(100.0f, 100100.0f, 20.0f,
+                                            1.0f, 10);
 
-            if (fusion.seaLevelPressure() <= initialP0 + 5.0f) {
-                std::printf("FAIL: stable P0 tracking did not respond: %.2f -> %.2f Pa\n",
+            if (fabsf(fusion.seaLevelPressure() - initialP0) > 1.0f) {
+                std::printf("FAIL: calibrated P0 moved under stable GPS: %.2f -> %.2f Pa\n",
                             initialP0, fusion.seaLevelPressure());
                 failures++;
             }
+        }
+
+        {
+            AltitudeFusion fusion;
+            simSetMillis(0);
+            for (int i = 0; i < 5; i++) {
+                if (i == 4 && fusion.seaLevelPressureCalibrated()) {
+                    std::printf("FAIL: P0 calibrated before stable 30-second window\n");
+                    failures++;
+                }
+                fusion.baroCalibrateFromGPS(100.0f, 100000.0f, 20.0f, 1.0f, 10);
+                simAdvanceMillis(7500);
+            }
+            if (!fusion.seaLevelPressureCalibrated()) {
+                std::printf("FAIL: P0 did not calibrate after 30-second stable GPS window\n");
+                failures++;
+            } else if (!near(fusion.altitude(), 100.0f, 0.05f)) {
+                std::printf("FAIL: initial P0 calibration did not seed altitude coherently: %.3f\n",
+                            fusion.altitude());
+                failures++;
+            }
+        }
+    }
+
+    {
+        AltitudeFusion fusion;
+        calibrateAt(fusion, 100.0f, 100000.0f);
+        fusion.altitudeDPSUpdate(100.0f, 1.0f);
+
+        if (fusion.altitudeGPSCorrect(100.0f, 2.5f, 10)) {
+            std::printf("FAIL: GPS correction accepted bad HDOP\n");
+            failures++;
+        }
+        if (fusion.altitudeGPSCorrect(100.0f, 1.0f, 7)) {
+            std::printf("FAIL: GPS correction accepted insufficient satellites\n");
+            failures++;
+        }
+        if (fusion.altitudeGPSCorrect(111.0f, 1.0f, 10)) {
+            std::printf("FAIL: GPS correction accepted a 11 m innovation\n");
+            failures++;
+        }
+        if (!fusion.altitudeGPSCorrect(105.0f, 1.0f, 10)) {
+            std::printf("FAIL: GPS correction rejected a qualified 5 m innovation\n");
+            failures++;
+        }
+    }
+
+    {
+        AltitudeFusion fusion;
+        simSetMillis(0);
+        for (int i = 0; i < 5; i++) {
+            const float gpsAlt = 100.0f + i * 2.0f;
+            const float pressure = 100000.0f - i * 23.8f;
+            fusion.baroCalibrateFromGPS(gpsAlt, pressure, 20.0f, 1.0f, 10);
+            simAdvanceMillis(8000);
+        }
+        if (!fusion.seaLevelPressureProvisional()) {
+            std::printf("FAIL: relative-GPS calibration did not publish a provisional anchor on a hill\n");
+            failures++;
+        }
+    }
+
+    {
+        AltitudeFusion fusion;
+        simSetMillis(0);
+        for (int i = 0; i < 5; i++) {
+            fusion.baroCalibrateFromGPS(100.0f, 100000.0f, 20.0f, 1.0f, 10);
+            simAdvanceMillis(8000);
+        }
+        if (!fusion.seaLevelPressureCalibrated()) {
+            std::printf("FAIL: 30-second stable anchor was not confirmed\n");
+            failures++;
+        }
+
+        simSetMillis(millis());
+        const float initialP0 = fusion.seaLevelPressure();
+        for (int i = 0; i < 5; i++) {
+            fusion.baroCalibrateFromGPS(115.0f, 100000.0f, 20.0f, 1.0f, 10);
+            simAdvanceMillis(15000);
+        }
+        if (fabsf(fusion.seaLevelPressure() - initialP0) < 5.0f ||
+            fabsf(fusion.altitude() - 115.0f) > 5.0f) {
+            std::printf("FAIL: stable GPS disagreement did not re-anchor: P0 %.2f->%.2f alt %.3f\n",
+                        initialP0, fusion.seaLevelPressure(), fusion.altitude());
+            failures++;
+        }
+    }
+
+    {
+        AltitudeFusion fusion;
+        for (int i = 0; i < 5; i++) {
+            if (fusion.baroCalibrateFromGPS(100.0f, 100000.0f, 20.0f,
+                                            2.5f, 10)) {
+                std::printf("FAIL: P0 calibration accepted bad HDOP\n");
+                failures++;
+                break;
+            }
+        }
+        if (fusion.seaLevelPressureCalibrated()) {
+            std::printf("FAIL: P0 calibrated despite bad HDOP\n");
+            failures++;
+        }
+
+        for (int i = 0; i < 5; i++) {
+            if (fusion.baroCalibrateFromGPS(100.0f, 100000.0f, 20.0f,
+                                            1.0f, 7)) {
+                std::printf("FAIL: P0 calibration accepted insufficient satellites\n");
+                failures++;
+                break;
+            }
+        }
+        if (fusion.seaLevelPressureCalibrated()) {
+            std::printf("FAIL: P0 calibrated despite insufficient satellites\n");
+            failures++;
         }
     }
 
