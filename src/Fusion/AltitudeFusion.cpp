@@ -36,6 +36,13 @@ void AltitudeFusion::updateAltitudeAndVario(float dpsAlt, float dtSeconds,
 
     lastBaroAltitudeM = dpsAlt;
     hasLastBaroAltitude = true;
+    if (P0_calibrated &&
+        dtSeconds > 0.0f &&
+        dtSeconds <= 5.0f &&
+        std::isfinite(dpsAlt) &&
+        baroVarioUsableSampleCount < 255) {
+        baroVarioUsableSampleCount++;
+    }
 }
 
 void AltitudeFusion::altitudeDPSUpdate(float dpsAlt, float dtSeconds) {
@@ -274,6 +281,7 @@ void AltitudeFusion::establishGpsAnchor(float gpsAltMean, bool confirmed) {
     lastBaroAltitudeM = 0.0f;
     lastBaroPressurePa = 0.0f;
     lastBaroTempC = 0.0f;
+    baroVarioUsableSampleCount = 0;
     resetRecoveryHistory();
 }
 
@@ -370,6 +378,7 @@ void AltitudeFusion::reanchorFromRecoveryHistory() {
     lastBaroAltitudeM = 0.0f;
     lastBaroPressurePa = 0.0f;
     lastBaroTempC = 0.0f;
+    baroVarioUsableSampleCount = 0;
     resetRecoveryHistory();
 }
 

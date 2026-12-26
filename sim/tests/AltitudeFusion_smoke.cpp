@@ -26,6 +26,28 @@ int main() {
 
     {
         AltitudeFusion fusion;
+        fusion.altitudeDPSUpdate(100.0f, 1.0f);
+        fusion.altitudeDPSUpdate(100.5f, 1.0f);
+        if (fusion.varioValid()) {
+            std::printf("FAIL: vario became valid before P0 calibration\n");
+            failures++;
+        }
+
+        calibrateAt(fusion, 100.0f, 100000.0f);
+        fusion.altitudeDPSUpdate(100.0f, 1.0f);
+        if (fusion.varioValid()) {
+            std::printf("FAIL: vario became valid after only one calibrated baro sample\n");
+            failures++;
+        }
+        fusion.altitudeDPSUpdate(100.5f, 1.0f);
+        if (!fusion.varioValid()) {
+            std::printf("FAIL: vario remained invalid after calibration and two baro samples\n");
+            failures++;
+        }
+    }
+
+    {
+        AltitudeFusion fusion;
         calibrateAt(fusion, 100.0f, 100000.0f);
         fusion.altitudeDPSUpdate(100.0f, 1.0f);
 

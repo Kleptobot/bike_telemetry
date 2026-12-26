@@ -208,7 +208,7 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
     _out.baroSeaLevelPressurePa = _alt.seaLevelPressure();
     _out.baroPressureCalibrated = _alt.seaLevelPressureCalibrated();
     _out.varioMs    = _alt.rise();
-    _out.varioValid = f.baroPressurePa.valid;
+    _out.varioValid = f.baroPressurePa.valid && _alt.varioValid();
     _out.imuVerticalAccelerationMs2 = _alt.imuVerticalAcceleration();
     _out.imuVerticalVelocityMs = _alt.imuVerticalVelocity();
     if (f.baroPressurePa.valid &&

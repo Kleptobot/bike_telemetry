@@ -21,6 +21,7 @@ class AltitudeFusion {
     bool hasLastBaroAltitude = false;
     float lastBaroPressurePa = 0.0f;
     float lastBaroTempC = 0.0f;
+    uint8_t baroVarioUsableSampleCount = 0;
 
     // IMU vertical-motion state. Accelerometer values are specific force in
     // sensor frame, in g. A low-pass estimate of the resting specific force
@@ -104,6 +105,10 @@ class AltitudeFusion {
     float imuVerticalVelocity() const {
         return fabsf(imuVerticalVelMs) < VARIO_OUTPUT_DEADBAND_MPS
                ? 0.0f : imuVerticalVelMs;
+    };
+    bool varioValid() const {
+        return P0_calibrated &&
+               baroVarioUsableSampleCount >= 2;
     };
     const float& seaLevelPressure() const { return P0_local; };
     const bool& seaLevelPressureCalibrated() const { return P0_calibrated; };
