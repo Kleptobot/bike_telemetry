@@ -19,6 +19,8 @@ class AltitudeFusion {
     const float k_gps  = 0.02f;     // raised now that it only trims a slow bias term
     float lastBaroAltitudeM = 0.0f;
     bool hasLastBaroAltitude = false;
+    float lastBaroPressurePa = 0.0f;
+    float lastBaroTempC = 0.0f;
 
     // IMU vertical-motion state. Accelerometer values are specific force in
     // sensor frame, in g. A low-pass estimate of the resting specific force
@@ -75,10 +77,14 @@ class AltitudeFusion {
     void reanchorFromRecoveryHistory();
     bool gpsQualityIsUsable(float gpsAlt, float hdop, uint8_t sats) const;
     bool gpsInnovationIsUsable(float gpsAlt) const;
+    void updateAltitudeAndVario(float dpsAlt, float dtSeconds,
+                                float rawVario);
 
     public:
 
     void altitudeDPSUpdate(float dpsAlt, float dtSeconds);
+    void altitudeDPSUpdate(float dpsAlt, float dtSeconds,
+                           float pressurePa, float tempC);
     bool altitudeGPSCorrect(float gpsAlt, float hdop, uint8_t sats);
     void altitudeIMUUpdate(float accelXG, float accelYG, float accelZG,
                            float dtSeconds);

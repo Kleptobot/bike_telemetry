@@ -145,7 +145,8 @@ void FusionEngine::update(const MeasurementFrame& f, uint16_t wheelCircumference
             if (_alt.seaLevelPressureCalibrated() ||
                 _alt.seaLevelPressureProvisional()) {
                 _alt.altitudeDPSUpdate(
-                    baroAlt, (float)f.baroPressurePa.dtMs / 1000.0f);
+                    baroAlt, (float)f.baroPressurePa.dtMs / 1000.0f,
+                    f.baroPressurePa.value, f.baroTempC.value);
             }
         } else {
             _out.baroAltitudeValid = false;

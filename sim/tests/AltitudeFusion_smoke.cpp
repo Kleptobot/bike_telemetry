@@ -135,6 +135,37 @@ int main() {
 
     {
         AltitudeFusion fusion;
+        calibrateAt(fusion, 100.0f, 100000.0f);
+        fusion.altitudeDPSUpdate(
+            fusion.computeAltitudeFromPressure(100000.0f, 20.0f),
+            1.0f, 100000.0f, 20.0f);
+
+        simSetMillis(millis());
+        for (int i = 0; i < 5; i++) {
+            fusion.baroCalibrateFromGPS(
+                115.0f, 100000.0f, 20.0f, 1.0f, 10);
+            simAdvanceMillis(15000);
+        }
+
+        fusion.altitudeDPSUpdate(
+            fusion.computeAltitudeFromPressure(100000.0f, 20.0f),
+            1.0f, 100000.0f, 20.0f);
+        for (int i = 1; i <= 20; i++) {
+            const float pressurePa = 100000.0f - i * 11.8f;
+            fusion.altitudeDPSUpdate(
+                fusion.computeAltitudeFromPressure(pressurePa, 20.0f),
+                1.0f, pressurePa, 20.0f);
+        }
+
+        if (!near(fusion.rise(), 1.0f, 0.15f)) {
+            std::printf("FAIL: P0 re-anchor contaminated vario: %.3f m/s\n",
+                        fusion.rise());
+            failures++;
+        }
+    }
+
+    {
+        AltitudeFusion fusion;
         const float unstableAltitudes[] = {100.0f, 106.0f, 100.0f, 106.0f, 100.0f};
         for (float altitudeM : unstableAltitudes)
             fusion.baroCalibrateFromGPS(altitudeM, 100000.0f, 20.0f, 1.0f, 10);

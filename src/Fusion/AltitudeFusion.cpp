@@ -1,7 +1,8 @@
 #include "AltitudeFusion.hpp"
 #include <cmath>
 
-void AltitudeFusion::altitudeDPSUpdate(float dpsAlt, float dtSeconds) {
+void AltitudeFusion::updateAltitudeAndVario(float dpsAlt, float dtSeconds,
+                                            float rawVario) {
     float corrected_baro = dpsAlt - baro_bias_z;
 
     if (!altitudeValidLast) {
@@ -24,8 +25,8 @@ void AltitudeFusion::altitudeDPSUpdate(float dpsAlt, float dtSeconds) {
 
     // Keep pressure as the absolute/slow vertical-rate reference. The IMU
     // state is updated independently between these barometer samples.
-    if (hasLastBaroAltitude && dtSeconds > 0.0f && dtSeconds <= 5.0f) {
-        float rawVario = (dpsAlt - lastBaroAltitudeM) / dtSeconds;
+    if (hasLastBaroAltitude && dtSeconds > 0.0f && dtSeconds <= 5.0f &&
+        std::isfinite(rawVario)) {
         rawVario = constrain(rawVario, -8.0f, 8.0f);
         const float alpha = dtSeconds / (2.0f + dtSeconds);
         est_vel_z += alpha * (rawVario - est_vel_z);
@@ -35,6 +36,46 @@ void AltitudeFusion::altitudeDPSUpdate(float dpsAlt, float dtSeconds) {
 
     lastBaroAltitudeM = dpsAlt;
     hasLastBaroAltitude = true;
+}
+
+void AltitudeFusion::altitudeDPSUpdate(float dpsAlt, float dtSeconds) {
+    float rawVario = 0.0f;
+    if (hasLastBaroAltitude && dtSeconds > 0.0f && dtSeconds <= 5.0f) {
+        rawVario = (dpsAlt - lastBaroAltitudeM) / dtSeconds;
+    } else {
+        rawVario = 0.0f;
+    }
+    updateAltitudeAndVario(dpsAlt, dtSeconds, rawVario);
+}
+
+void AltitudeFusion::altitudeDPSUpdate(float dpsAlt, float dtSeconds,
+                                       float pressurePa, float tempC) {
+    float rawVario = 0.0f;
+    if (hasLastBaroAltitude &&
+        std::isfinite(lastBaroPressurePa) &&
+        std::isfinite(lastBaroTempC) &&
+        std::isfinite(pressurePa) &&
+        pressurePa > 0.0f &&
+        std::isfinite(tempC) &&
+        dtSeconds > 0.0f &&
+        dtSeconds <= 5.0f) {
+        // Compute both samples with the same current P0. Differencing two
+        // P0-derived absolute altitudes would otherwise add a full P0 offset
+        // jump to the first vario sample after calibration or re-anchoring.
+        const float previousRelativeAlt =
+            computeAltitudeFromPressure(lastBaroPressurePa, lastBaroTempC);
+        const float currentRelativeAlt =
+            computeAltitudeFromPressure(pressurePa, tempC);
+        rawVario = (currentRelativeAlt - previousRelativeAlt) / dtSeconds;
+    } else if (hasLastBaroAltitude &&
+               dtSeconds > 0.0f &&
+               dtSeconds <= 5.0f) {
+        rawVario = (dpsAlt - lastBaroAltitudeM) / dtSeconds;
+    }
+
+    updateAltitudeAndVario(dpsAlt, dtSeconds, rawVario);
+    lastBaroPressurePa = pressurePa;
+    lastBaroTempC = tempC;
 }
 
 void AltitudeFusion::altitudeIMUUpdate(float accelXG, float accelYG,
@@ -231,6 +272,8 @@ void AltitudeFusion::establishGpsAnchor(float gpsAltMean, bool confirmed) {
     est_vel_z = 0.0f;
     hasLastBaroAltitude = false;
     lastBaroAltitudeM = 0.0f;
+    lastBaroPressurePa = 0.0f;
+    lastBaroTempC = 0.0f;
     resetRecoveryHistory();
 }
 
@@ -325,6 +368,8 @@ void AltitudeFusion::reanchorFromRecoveryHistory() {
     est_vel_z = 0.0f;
     hasLastBaroAltitude = false;
     lastBaroAltitudeM = 0.0f;
+    lastBaroPressurePa = 0.0f;
+    lastBaroTempC = 0.0f;
     resetRecoveryHistory();
 }
 
