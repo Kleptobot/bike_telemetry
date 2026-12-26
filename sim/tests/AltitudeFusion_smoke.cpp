@@ -2,7 +2,8 @@
 //   g++ -std=gnu++17 -I . -I stubs -I ..\src tests\AltitudeFusion_smoke.cpp ..\src\Fusion\AltitudeFusion.cpp stubs\Arduino.cpp -o build\AltitudeFusion_smoke.exe
 //
 // Covers stationary vario, barometric-rate response, output deadband,
-// relative-GPS calibration, lock-in recovery, and stable P0 calibration.
+// relative-GPS calibration, lock-in recovery, stable P0 calibration, P0 freeze
+// after calibration (item 8), and the slow hours-scale baro_bias_z trim.
 
 #include "Fusion/AltitudeFusion.hpp"
 #include <cmath>
@@ -197,7 +198,7 @@ int main() {
         }
 
         if (!near(fusion.rise(), 1.0f, 0.15f)) {
-            std::printf("FAIL: P0 re-anchor contaminated vario: %.3f m/s\n",
+            std::printf("FAIL: GPS disagreement dragged P0 / vario: %.3f m/s\n",
                         fusion.rise());
             failures++;
         }
@@ -302,16 +303,38 @@ int main() {
             failures++;
         }
 
+        // P0 is frozen after calibration: persistent 15 m GPS disagreement must
+        // neither re-anchor P0 nor move the relative altitude profile.
         simSetMillis(millis());
         const float initialP0 = fusion.seaLevelPressure();
         for (int i = 0; i < 5; i++) {
             fusion.baroCalibrateFromGPS(115.0f, 100000.0f, 20.0f, 1.0f, 10);
             simAdvanceMillis(15000);
         }
-        if (fabsf(fusion.seaLevelPressure() - initialP0) < 5.0f ||
-            fabsf(fusion.altitude() - 115.0f) > 5.0f) {
-            std::printf("FAIL: stable GPS disagreement did not re-anchor: P0 %.2f->%.2f alt %.3f\n",
+        // P0 frozen: GPS disagreement must not re-anchor the profile.
+        if (fabsf(fusion.seaLevelPressure() - initialP0) > 1.0f ||
+            fabsf(fusion.altitude() - 100.0f) > 1.0f) {
+            std::printf("FAIL: GPS disagreement moved frozen P0: P0 %.2f->%.2f alt %.3f\n",
                         initialP0, fusion.seaLevelPressure(), fusion.altitude());
+            failures++;
+        }
+    }
+
+    {
+        AltitudeFusion fusion;
+        calibrateAt(fusion, 100.0f, 100000.0f);
+        fusion.altitudeDPSUpdate(100.0f, 1.0f);
+
+        // Persistent 10 m GPS innovation: the slow bias trim must not drag the
+        // relative altitude profile to the GPS value. k_gps is hours-scale, so
+        // 100 corrections move the profile only a small fraction of the error.
+        for (int i = 0; i < 100; i++)
+            fusion.altitudeGPSCorrect(110.0f, 1.0f, 10);
+
+        if (fabsf(fusion.altitude() - 100.0f) > 0.5f ||
+            fabsf(fusion.barometricAltitude() - 100.0f) > 0.5f) {
+            std::printf("FAIL: GPS dragged the altitude profile: alt=%.3f baro=%.3f\n",
+                        fusion.altitude(), fusion.barometricAltitude());
             failures++;
         }
     }

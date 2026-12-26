@@ -282,104 +282,6 @@ void AltitudeFusion::establishGpsAnchor(float gpsAltMean, bool confirmed) {
     lastBaroPressurePa = 0.0f;
     lastBaroTempC = 0.0f;
     baroVarioUsableSampleCount = 0;
-    resetRecoveryHistory();
-}
-
-void AltitudeFusion::resetRecoveryHistory() {
-    recovery_count = 0;
-    for (uint8_t i = 0; i < 5; i++) {
-        recovery_alt_history[i] = 0.0f;
-        recovery_pressure_history[i] = 0.0f;
-        recovery_temp_history[i] = 0.0f;
-        recovery_time_ms[i] = 0;
-    }
-}
-
-void AltitudeFusion::recordRecoveryFix(float gpsAlt, float pressurePa,
-                                       float tempC) {
-    for (uint8_t i = 0; i < 4; i++) {
-        recovery_alt_history[i] = recovery_alt_history[i + 1];
-        recovery_pressure_history[i] = recovery_pressure_history[i + 1];
-        recovery_temp_history[i] = recovery_temp_history[i + 1];
-        recovery_time_ms[i] = recovery_time_ms[i + 1];
-    }
-    recovery_alt_history[4] = gpsAlt;
-    recovery_pressure_history[4] = pressurePa;
-    recovery_temp_history[4] = tempC;
-    recovery_time_ms[4] = millis();
-    if (recovery_count < 5) recovery_count++;
-}
-
-bool AltitudeFusion::recoveryHistoryIsStable() const {
-    if (recovery_count < 5) return false;
-    float residual[5];
-    float minV = 0.0f, maxV = 0.0f;
-    for (uint8_t i = 0; i < 5; i++) {
-        residual[i] = recovery_alt_history[i] -
-                      computeAltitudeFromPressure(
-                          recovery_pressure_history[i],
-                          recovery_temp_history[i]);
-        if (!std::isfinite(residual[i])) return false;
-        if (i == 0) {
-            minV = residual[i];
-            maxV = residual[i];
-        } else {
-            minV = min(minV, residual[i]);
-            maxV = max(maxV, residual[i]);
-        }
-    }
-    const uint32_t spanMs = recovery_time_ms[4] - recovery_time_ms[0];
-    return (maxV - minV) <= GPS_STABILITY_THRESHOLD_M &&
-           spanMs >= GPS_RECOVERY_MIN_WINDOW_MS &&
-           spanMs <= GPS_RECOVERY_MAX_WINDOW_MS;
-}
-
-bool AltitudeFusion::recoveryShouldReanchor() const {
-    if (!recoveryHistoryIsStable()) return false;
-    float meanGps = 0.0f;
-    float meanBaroAlt = 0.0f;
-    for (uint8_t i = 0; i < 5; i++) {
-        meanGps += recovery_alt_history[i];
-        meanBaroAlt += computeAltitudeFromPressure(
-            recovery_pressure_history[i],
-            recovery_temp_history[i]);
-    }
-    meanGps /= 5.0f;
-    meanBaroAlt /= 5.0f;
-    const float innovation = meanGps - meanBaroAlt;
-    return std::isfinite(innovation) &&
-           fabsf(innovation) > GPS_INNOVATION_MAX_M;
-}
-
-void AltitudeFusion::reanchorFromRecoveryHistory() {
-    float sumGps = 0.0f;
-    float sumP0 = 0.0f;
-    for (uint8_t i = 0; i < 5; i++) {
-        sumGps += recovery_alt_history[i];
-        const float impliedP0 = computeSeaLevelPressure(
-            recovery_pressure_history[i], recovery_temp_history[i],
-            recovery_alt_history[i]);
-        if (std::isfinite(impliedP0) && impliedP0 > 0.0f)
-            sumP0 += impliedP0;
-        else
-            return;
-    }
-    P0_local = sumP0 / 5.0f;
-    P0_provisional = true;
-    P0_calibrated = true;
-    provisional_altitude_m = sumGps / 5.0f;
-    baro_bias_z = 0.0f;
-    est_alt = provisional_altitude_m;
-    altitudeValidLast = true;
-    imuPredictedAltM = est_alt;
-    imuAltitudeValid = true;
-    est_vel_z = 0.0f;
-    hasLastBaroAltitude = false;
-    lastBaroAltitudeM = 0.0f;
-    lastBaroPressurePa = 0.0f;
-    lastBaroTempC = 0.0f;
-    baroVarioUsableSampleCount = 0;
-    resetRecoveryHistory();
 }
 
 bool AltitudeFusion::baroCalibrateFromGPS(float gpsAlt, float pressurePa,
@@ -424,10 +326,8 @@ bool AltitudeFusion::baroCalibrateFromGPS(float gpsAlt, float pressurePa,
         return P0_provisional;
     }
 
-    recordRecoveryFix(gpsAlt, pressurePa, tempC);
-    if (recoveryShouldReanchor()) {
-        reanchorFromRecoveryHistory();
-        return true;
-    }
+    // P0 is calibrated and frozen: GPS can no longer re-anchor or move the
+    // relative altitude profile. baro_bias_z trim (altitudeGPSCorrect) is the
+    // single remaining absolute correction.
     return false;
 }

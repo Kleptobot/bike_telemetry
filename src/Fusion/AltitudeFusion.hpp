@@ -19,7 +19,10 @@ class AltitudeFusion {
     // output a raw pressure follower. A 0.40 correction reaches 90% of a
     // step in about five samples.
     const float k_baro = 0.40f;
-    const float k_gps  = 0.02f;     // raised now that it only trims a slow bias term
+    // Slow absolute trim: one gated bias correction, not a P0 tracker.
+    // At 1 Hz GPS commits this is an ~2.8 h time constant — hours, not the
+    // ~100 s of k_gps = 0.02, so GPS cannot drag the relative altitude profile.
+    const float k_gps  = 0.0001f;
     float lastBaroAltitudeM = 0.0f;
     bool hasLastBaroAltitude = false;
     float lastBaroPressurePa = 0.0f;
@@ -52,17 +55,10 @@ class AltitudeFusion {
     float gps_temp_history[5] = {0};
     uint32_t gps_hist_time_ms[5] = {0};
     uint8_t gps_hist_count = 0;
-    float recovery_alt_history[5] = {0};
-    float recovery_pressure_history[5] = {0};
-    float recovery_temp_history[5] = {0};
-    uint32_t recovery_time_ms[5] = {0};
-    uint8_t recovery_count = 0;
     static constexpr float GPS_STABILITY_THRESHOLD_M = 3.0f; // max spread of GPS minus relative baro altitude
     static constexpr uint32_t GPS_PROVISIONAL_MIN_WINDOW_MS = 10000;
     static constexpr uint32_t GPS_CALIBRATION_MIN_WINDOW_MS = 30000;
     static constexpr uint32_t GPS_CALIBRATION_MAX_WINDOW_MS = 120000;
-    static constexpr uint32_t GPS_RECOVERY_MIN_WINDOW_MS = 60000;
-    static constexpr uint32_t GPS_RECOVERY_MAX_WINDOW_MS = 180000;
     static constexpr float GPS_MAX_HDOP = 2.0f;
     static constexpr uint8_t GPS_MIN_SATS = 8;
     static constexpr float GPS_INNOVATION_MAX_M = 10.0f;
@@ -74,11 +70,6 @@ class AltitudeFusion {
     float gpsHistoryMeanSeaLevelPressure() const;
     bool gpsHistoryDriftIsSlow() const;
     void establishGpsAnchor(float gpsAltMean, bool confirmed);
-    void resetRecoveryHistory();
-    void recordRecoveryFix(float gpsAlt, float pressurePa, float tempC);
-    bool recoveryHistoryIsStable() const;
-    bool recoveryShouldReanchor() const;
-    void reanchorFromRecoveryHistory();
     bool gpsQualityIsUsable(float gpsAlt, float hdop, uint8_t sats) const;
     bool gpsInnovationIsUsable(float gpsAlt) const;
     void updateAltitudeAndVario(float dpsAlt, float dtSeconds,
@@ -93,8 +84,11 @@ class AltitudeFusion {
     void altitudeIMUUpdate(float accelXG, float accelYG, float accelZG,
                            float dtSeconds);
 
-    // Call alongside altitudeGPSCorrect() with the raw pressure/temp
-    // used to compute dpsAlt, so P0_local can be calibrated and slowly tracked.
+    // Called on each GPS commit. P0_local is calibrated once from a stable
+    // GPS anchor (items 3/3b) and is then frozen — after confirmation this is
+    // a no-op, so GPS can never re-anchor or drag the relative altitude
+    // profile. The single ongoing absolute correction is the slow
+    // baro_bias_z trim in altitudeGPSCorrect().
     bool baroCalibrateFromGPS(float gpsAlt, float pressurePa, float tempC,
                               float hdop, uint8_t sats);
 
